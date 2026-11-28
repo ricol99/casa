@@ -19,7 +19,7 @@ service.handleJsonRpc({ id: 1, method: 'tools/list' }, { headers: { 'mcp-protoco
    status: function() { return this; }, set: function() {}, json: function(body) { catalogue = body.result.tools; }
 });
 assert.deepStrictEqual(catalogue.find(function(tool) { return tool.name === 'casa.get_named_object_tree'; }).inputSchema,
-   { type: 'object', properties: { uName: { type: 'string' } } });
+   { type: 'object', properties: { uName: { type: 'string' }, view: { type: 'string', enum: ['full', 'compact'], default: 'full' } } });
 function call(args) {
    var response;
    service.handleToolCall(7, { name: 'casa.get_named_object_tree', arguments: args }, {
@@ -28,7 +28,7 @@ function call(args) {
    return JSON.parse(JSON.stringify(response));
 }
 function size(value) { return Buffer.byteLength(JSON.stringify(value), 'utf8'); }
-[undefined, {}, {uName: ':'}, {uName: ':room'}].forEach(function(args) {
+[undefined, {}, {view: 'full'}, {uName: ':'}, {uName: ':room'}].forEach(function(args) {
    var expected = {};
    (args && args.uName === ':room' ? child : root).exportTree(expected);
    var response = call(args);

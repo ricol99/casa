@@ -502,11 +502,12 @@ McpService.prototype.handleJsonRpc = function(_body, _request, _response) {
             {
                name: "casa.get_named_object_tree",
                title: "Get Named Object Tree",
-               description: "Return the complete exported subtree once in structuredContent, with a short text summary. Omitted uName selects the root.",
+               description: "Return the complete exported subtree once in structuredContent, with a short text summary. Omitted uName selects the root. Optional view=compact retains object identity and current properties/events while excluding internal nodes and configuration.",
                inputSchema: {
                   type: "object",
                   properties: {
-                     uName: { type: "string" }
+                     uName: { type: "string" },
+                     view: { type: "string", enum: ["full", "compact"], default: "full" }
                   }
                },
                annotations: {
@@ -659,7 +660,12 @@ McpService.prototype.handleToolCall = function(_id, _params, _response) {
    }
 
    if (_params.name === "casa.get_named_object_tree") {
-      var uName = _params.arguments && _params.arguments.uName ? _params.arguments.uName : ":";
+      var args = _params.arguments || {};
+      var view = args.view === undefined ? "full" : args.view;
+      if (view !== "full" && view !== "compact") {
+         return this.sendJsonRpcError(_response, _id, -32602, "view must be full or compact");
+      }
+      var uName = args.uName ? args.uName : ":";
       var obj = this.gang.findNamedObject(uName);
 
       if (!obj) {
@@ -667,10 +673,18 @@ McpService.prototype.handleToolCall = function(_id, _params, _response) {
       }
 
       var exportObj = {};
-      this.exportNamedObject(obj, exportObj);
+      if (view === "compact") {
+         if (!this.compactExportFilter(obj)) {
+            return this.sendJsonRpcError(_response, _id, -32602, "Object is excluded from the compact view; use view=full");
+         }
+         obj.exportTree(exportObj, this.compactExportFilter.bind(this), this.compactExportNode.bind(this));
+      }
+      else {
+         this.exportNamedObject(obj, exportObj);
+      }
 
       return this.sendJsonRpcResult(_response, _id, {
-         content: [{ type: "text", text: "Complete exported tree for " + uName + " is in structuredContent." }],
+         content: [{ type: "text", text: (view === "compact" ? "Compact tree for " : "Complete exported tree for ") + uName + " is in structuredContent." }],
          structuredContent: exportObj,
          isError: false
       });
@@ -1051,6 +1065,22 @@ McpService.prototype.setProtocolHeader = function(_response, _version) {
    if (_version) {
       _response.set("MCP-Protocol-Version", _version);
    }
+};
+
+// This is a management view, not the peer-sharing policy: retain local and peer Things.
+McpService.prototype.compactExportFilter = function(_child) {
+   var kind = _child.superType();
+   return ["thing", "property", "event", "peersource", "gang"].indexOf(kind) !== -1 ||
+      _child.type === "gang" || _child.type === "peersource" || _child.type === "namedobject";
+};
+
+McpService.prototype.compactExportNode = function(_exportObj, _source) {
+   var fields = ["name", "uName", "type", "superType", "value", "valueType", "writable", "valid", "cold"];
+   Object.keys(_exportObj).forEach(function(key) {
+      if (fields.indexOf(key) === -1) delete _exportObj[key];
+   });
+   if (_source.displayName) _exportObj.displayName = _source.displayName;
+   return false;
 };
 
 McpService.prototype.defaultExportFilter = function(_child, _owner) {
