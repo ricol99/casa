@@ -502,7 +502,7 @@ McpService.prototype.handleJsonRpc = function(_body, _request, _response) {
             {
                name: "casa.get_named_object_tree",
                title: "Get Named Object Tree",
-               description: "Return an exported named-object subtree",
+               description: "Return the complete exported subtree once in structuredContent, with a short text summary. Omitted uName selects the root.",
                inputSchema: {
                   type: "object",
                   properties: {
@@ -670,7 +670,7 @@ McpService.prototype.handleToolCall = function(_id, _params, _response) {
       this.exportNamedObject(obj, exportObj);
 
       return this.sendJsonRpcResult(_response, _id, {
-         content: [ { type: "text", text: JSON.stringify(exportObj) } ],
+         content: [{ type: "text", text: "Complete exported tree for " + uName + " is in structuredContent." }],
          structuredContent: exportObj,
          isError: false
       });
