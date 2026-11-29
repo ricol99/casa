@@ -57,16 +57,15 @@ KasaServicePlug.prototype.processPropertyChanged = function(_transaction, _callb
 KasaServicePlug.prototype.processSetState = function(_transaction, _callback) {
    console.log(this.uName + ": processSetState() transaction=", _transaction.properties);
 
-   if (this.host && this.owner.devicesAvailable[this.host+":"+this.port]) {
-      this.owner.devicesAvailable[this.host+":"+this.port].device.setPowerState(_transaction.properties.power);
-      _callback(null, true);
+   var entry = this.owner.devicesAvailable[this.host + ":" + this.port] || this.owner.devicesAvailable[this.alias];
+   if (!entry) return _callback(new Error("Kasa device is unavailable: " + this.uName));
+   try {
+      entry.device.setPowerState(_transaction.properties.power).then(function(_result) {
+         _callback(null, _result);
+      }, _callback);
    }
-   else if (this.alias && this.owner.devicesAvailable[this.alias]) {
-      this.owner.devicesAvailable[this.alias].device.setPowerState(_transaction.properties.power);
-      _callback(null, true);
-   }
-   else {
-      console.error(this.uName + ": Unable to find kasa device hosted at " + this.host);
+   catch (_error) {
+      _callback(_error);
    }
 };
 

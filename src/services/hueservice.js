@@ -8,6 +8,7 @@ function HueService(_config, _owner) {
 
    Service.call(this, _config, _owner);
 
+   this.auditCorrectPower = _config.auditCorrectPower === true;
    this.bridgesAvailable = [];
    this.linkId = _config.linkId;
    this.userId = _config.userId;

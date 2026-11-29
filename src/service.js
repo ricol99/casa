@@ -164,7 +164,7 @@ Service.prototype.notifyEvent = function(_serviceNode, _eventName, _data, _subsc
 };
 
 Service.prototype.queueTransaction = function(_serviceNode, _transactionObj) {
-   if (_transactionObj.action !== "auditRead") ++this.auditRevision;
+   if (_transactionObj.action !== "auditRead" && _transactionObj.action !== "auditCorrect") ++this.auditRevision;
    _transactionObj.queued = _transactionObj.hasOwnProperty("queued") ? _transactionObj.queued + 1 : 1;
 
    if (_transactionObj.queued > this.queueRetryLimit) {
@@ -220,7 +220,7 @@ Service.prototype.pokeQueue = function() {
                setTimeout( (_transactionObj) => {
                   this.lastTransactionDispatch = Date.now();
                   var callback = this.waitForCompletion ? this.completeTransaction.bind(this, _transactionObj) : _transactionObj.callback;
-                  if (_transactionObj.action !== "auditRead") {
+                  if (_transactionObj.action !== "auditRead" && _transactionObj.action !== "auditCorrect") {
                      ++this.auditRevision;
                      callback = this.finishAuditTrackedTransaction.bind(this, callback);
                   }
@@ -328,7 +328,7 @@ Service.prototype.auditNextDevice = function(_run) {
    if (_run.index === _run.devices.length) {
       this.lastAudit = { startedAt: _run.startedAt, completedAt: Date.now(), results: _run.results };
       this.auditRun = null;
-      console.log(this.uName + ": Read-only audit " + JSON.stringify(this.lastAudit));
+      console.log(this.uName + ": Service audit " + JSON.stringify(this.lastAudit));
       if (_run.callback) _run.callback(null, this.lastAudit);
       return;
    }
@@ -375,10 +375,11 @@ Service.prototype.completeAuditRead = function(_request, _error, _reported) {
    _request.completed = true;
    clearTimeout(this.auditReadTimer);
    var observations = _error ? [{ error: _error }] : _reported;
+   _request.observations = observations;
    for (var i = 0; i < observations.length; ++i) {
       this.recordAuditObservation(_request, observations[i]);
    }
-   this.auditNextDevice(_request.run);
+   this.finishAuditDevice(_request);
 };
 
 // A read may contain several observations, for example the lights in a Hue group.
@@ -403,6 +404,70 @@ Service.prototype.recordAuditObservation = function(_request, _observation) {
       }
       _request.run.results.push(result);
    }
+};
+
+// Corrections use the configured queue mode; normal interval-paced control stays asynchronous.
+Service.prototype.finishAuditDevice = function(_request) {
+   var results = _request.run.results.filter(function(_result) {
+      return _result.device === _request.device.uName && _result.property === "power" && _result.status === "different";
+   });
+   if (!this.auditCorrectPower || !results.length) return this.auditNextDevice(_request.run);
+   _request.correctionResults = results;
+   this.auditReadTimer = setTimeout(this.completeAuditCorrection.bind(this, _request,
+      new Error("Power correction timed out; outcome unknown")), this.auditReadTimeout);
+   this.auditReadTimer.unref();
+   this.queueTransaction(this, { action: "auditCorrect", auditRequest: _request,
+      callback: this.completeAuditCorrection.bind(this, _request) });
+};
+
+Service.prototype.powerCorrectionIsCurrent = function(_request) {
+   var device = _request.device;
+   var power = device.properties.power;
+   var writeMapped = Object.keys(device.subscribers).some(function(_name) {
+      return device.subscribers[_name].sync.endsWith("write") &&
+         device.subscribers[_name].properties.hasOwnProperty("power");
+   });
+   return this.auditCorrectPower && writeMapped &&
+      this.auditRun === _request.run && !_request.correctionFinished &&
+      this.things[device.name] === device && !device.bowing &&
+      this.auditRevision === _request.revision && power === _request.model.power.property &&
+      power.valid && !power.cold && power.writable &&
+      device.getProperty("power") === _request.model.power.value;
+};
+
+Service.prototype.processAuditCorrect = function(_transaction, _callback) {
+   var request = _transaction.auditRequest;
+   if (!this.powerCorrectionIsCurrent(request)) return _callback(null, "superseded");
+   var value = request.device.getProperty("power");
+   request.device.processSetState({ properties: { power: value } }, function(_error) {
+      if (_error) return _callback(_error);
+      if (!this.powerCorrectionIsCurrent(request)) return _callback(null, "superseded");
+      request.verification = { run: request.run, completed: false };
+      this.readAuditDevice(request.device, function(_readError, _observations) {
+         if (_readError) return _callback(_readError);
+         if (!this.powerCorrectionIsCurrent(request)) return _callback(null, "superseded");
+         var members = function(_items) { return _items.map(function(_item) { return _item.member; }).sort(); };
+         if (JSON.stringify(members(request.observations)) !== JSON.stringify(members(_observations))) {
+            return _callback(new Error("Device membership changed during correction"));
+         }
+         if (_observations.some(function(_item) { return _item.error || !_item.values.hasOwnProperty("power"); })) {
+            return _callback(new Error("Power readback is incomplete or unavailable"));
+         }
+         _callback(null, _observations.every(function(_item) { return _item.values.power === value; }) ? "verified" : "different");
+      }.bind(this), request.verification);
+   }.bind(this));
+};
+
+Service.prototype.completeAuditCorrection = function(_request, _error, _status) {
+   if (_request.correctionFinished || this.auditRun !== _request.run) return;
+   _request.correctionFinished = true;
+   clearTimeout(this.auditReadTimer);
+   if (_request.verification) _request.verification.completed = true;
+   _request.correctionResults.forEach(function(_result) {
+      _result.correction = _error ? "unverified" : _status;
+      if (_error) _result.correctionReason = _error.message || String(_error);
+   });
+   this.auditNextDevice(_request.run);
 };
 
 module.exports = exports = Service;
