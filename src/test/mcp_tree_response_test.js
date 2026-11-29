@@ -18,11 +18,15 @@ var catalogue;
 service.handleJsonRpc({ id: 1, method: 'tools/list' }, { headers: { 'mcp-protocol-version': '2025-06-18' } }, {
    status: function() { return this; }, set: function() {}, json: function(body) { catalogue = body.result.tools; }
 });
-assert.deepStrictEqual(catalogue.find(function(tool) { return tool.name === 'casa.get_named_object_tree'; }).inputSchema,
-   { type: 'object', properties: { uName: { type: 'string' }, view: { type: 'string', enum: ['full', 'compact'], default: 'full' } } });
-function call(args) {
+var schema = catalogue.find(function(tool) { return tool.name === 'casa.get_named_object_tree'; }).inputSchema;
+assert.strictEqual(schema.properties.maxBytes.type, 'integer');
+assert.strictEqual(schema.properties.maxBytes.minimum, 1);
+assert.strictEqual(schema.properties.maxBytes.maximum, Number.MAX_SAFE_INTEGER);
+assert.strictEqual(schema.required, undefined);
+assert.deepStrictEqual(schema.properties.view, { type: 'string', enum: ['full', 'compact'], default: 'full' });
+function call(args, id) {
    var response;
-   service.handleToolCall(7, { name: 'casa.get_named_object_tree', arguments: args }, {
+   service.handleToolCall(id === undefined ? 7 : id, { name: 'casa.get_named_object_tree', arguments: args }, {
       status: function() { return this; }, json: function(value) { response = value; }
    });
    return JSON.parse(JSON.stringify(response));
@@ -45,3 +49,24 @@ var previous = {jsonrpc:'2.0',id:7,result:{content:[{type:'text',text:JSON.strin
 assert(size(call({})) < size(previous) * 0.5);
 console.log('[PASS] Full/scoped/no-argument trees, nested completeness, Unicode, single-copy response, errors and byte bounds');
 console.log(JSON.stringify({fixturePreviousBytes:size(previous),fixtureNewBytes:size(call({}))}));
+
+for (var args of [{}, {uName: ':'}, {uName: ':room'}]) {
+   for (var id of [7, 'quoted"\\🌲']) {
+      var complete = call(args, id), bytes = size(complete);
+      assert.deepStrictEqual(call(Object.assign({}, args, {maxBytes: bytes}), id), complete, 'exact byte limit succeeds');
+      assert.deepStrictEqual(call(Object.assign({}, args, {maxBytes: bytes + 1}), id), complete);
+      var rejected = call(Object.assign({}, args, {maxBytes: bytes - 1}), id);
+      assert.strictEqual(rejected.error.code, -32000);
+      assert(rejected.error.message.includes('requires ' + bytes + ' UTF-8 bytes'));
+      assert(rejected.error.message.includes('maxBytes=' + (bytes - 1)));
+      assert.strictEqual(rejected.result, undefined, 'no partial tree');
+      assert.deepStrictEqual(call(args, id), complete, 'rejection does not mutate later exports');
+   }
+}
+for (var invalid of [0, -1, 1.5, '1000', null, true, Infinity, NaN, Number.MAX_SAFE_INTEGER + 1]) {
+   assert.strictEqual(call({maxBytes: invalid}).error.code, -32602);
+}
+assert.deepStrictEqual(call({maxBytes: Number.MAX_SAFE_INTEGER}), call({}));
+assert.strictEqual(call({maxBytes: 1}).result, undefined, 'tiny limits return an error, not truncated JSON');
+assert(size(call({uName: ':room'})) > JSON.stringify(call({uName: ':room'})).length, 'UTF-8 differs from character count');
+console.log('[PASS] Optional maxBytes: exact boundaries, full/root/scoped queries, UTF-8, escaped IDs, validation and no partial output');

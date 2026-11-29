@@ -65,3 +65,13 @@ var bytes = function(value) { return Buffer.byteLength(JSON.stringify(value), 'u
 assert(bytes(compact) < bytes(full) / 2);
 console.log('[PASS] Compact filter/projection, local and peer members, nested values/validity, root/scoped queries, errors, and unchanged full export');
 console.log(JSON.stringify({fullBytes:bytes(full),compactBytes:bytes(compact)}));
+
+for (var args of [{view:'compact'}, {uName:':room:lamp',view:'compact'}]) {
+   var response = call(args), limit = bytes(response);
+   assert.deepStrictEqual(call(Object.assign({}, args, {maxBytes:limit})), response);
+   var rejected = call(Object.assign({}, args, {maxBytes:limit-1}));
+   assert.strictEqual(rejected.error.code, -32000);
+   assert.strictEqual(rejected.result, undefined);
+   assert.deepStrictEqual(call(args), response);
+}
+console.log('[PASS] Compact maxBytes preserves complete root/scoped output or returns an explicit error');

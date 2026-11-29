@@ -507,7 +507,9 @@ McpService.prototype.handleJsonRpc = function(_body, _request, _response) {
                   type: "object",
                   properties: {
                      uName: { type: "string" },
-                     view: { type: "string", enum: ["full", "compact"], default: "full" }
+                     view: { type: "string", enum: ["full", "compact"], default: "full" },
+                     maxBytes: { type: "integer", minimum: 1, maximum: Number.MAX_SAFE_INTEGER,
+                        description: "Optional UTF-8 byte limit for the complete JSON-RPC success body. Oversized trees return an explicit error, never a partial tree. Error replies are not subject to this limit." }
                   }
                },
                annotations: {
@@ -655,6 +657,9 @@ McpService.prototype.handleToolCall = function(_id, _params, _response) {
    if (_params.name === "casa.get_named_object_tree") {
       var args = _params.arguments || {};
       var view = args.view === undefined ? "full" : args.view;
+      if (args.hasOwnProperty("maxBytes") && (!Number.isSafeInteger(args.maxBytes) || args.maxBytes <= 0)) {
+         return this.sendJsonRpcError(_response, _id, -32602, "maxBytes must be a positive safe integer");
+      }
       if (view !== "full" && view !== "compact") {
          return this.sendJsonRpcError(_response, _id, -32602, "view must be full or compact");
       }
@@ -680,7 +685,7 @@ McpService.prototype.handleToolCall = function(_id, _params, _response) {
          content: [{ type: "text", text: (view === "compact" ? "Compact tree for " : "Complete exported tree for ") + uName + " is in structuredContent." }],
          structuredContent: exportObj,
          isError: false
-      });
+      }, args.maxBytes);
    }
 
    if (["casa.set_mode_manual", "casa.release_manual_override", "casa.renew_manual_override"].indexOf(_params.name) !== -1) {
@@ -950,13 +955,22 @@ McpService.prototype.handleManualControl = function(_id, _params, _response) {
    });
 };
 
-McpService.prototype.sendJsonRpcResult = function(_response, _id, _result) {
+McpService.prototype.sendJsonRpcResult = function(_response, _id, _result, _maxBytes) {
 
-   _response.status(200).json({
+   var body = {
       jsonrpc: "2.0",
       id: _id,
       result: _result
-   });
+   };
+   if (_maxBytes !== undefined) {
+      var bytes = Buffer.byteLength(JSON.stringify(body), "utf8");
+      if (bytes > _maxBytes) {
+         return this.sendJsonRpcError(_response, _id, -32000,
+            "Tree response requires " + bytes + " UTF-8 bytes, exceeding maxBytes=" + _maxBytes +
+            ". No tree returned. Request a smaller subtree, use view=compact, or increase maxBytes.");
+      }
+   }
+   _response.status(200).json(body);
 };
 
 McpService.prototype.sendJsonRpcError = function(_response, _id, _code, _message) {
