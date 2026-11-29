@@ -125,6 +125,9 @@ Schedule.prototype.createRuleFromConfig = function(_event, _ruleConfig) {
          rule.rule = arr[0];
          rule.delta = parseInt(arr[1]);
          rule.random = (arr.length === 3) ? (arr[2] === "random") : false;
+         if (rule.random && !/^[+-]?\d+$/.test(arr[1])) {
+            throw new Error(this.uName + ": Random sun offset must be an integer number of seconds: " + _ruleConfig);
+         }
       }
       else {
          rule.original = _ruleConfig;
@@ -274,21 +277,30 @@ Schedule.prototype.refreshSunEvents = function(_sunTimes) {
 }
 
 Schedule.prototype.setSunTimes = function(_sunTimes) {
-   var result = false;
-
    for (var index = 0; index < this.scheduledEvents.length; ++index) {
 
       for (var rindex = 0; rindex < this.scheduledEvents[index].rules.length; ++rindex) {
+         var rule = this.scheduledEvents[index].rules[rindex];
 
-         if ((typeof this.scheduledEvents[index].rules[rindex].original == 'string') && _sunTimes[this.scheduledEvents[index].rules[rindex].original]) {
-            console.log(this.uName + ': Rule ' + this.scheduledEvents[index].rules[rindex].original + ' is a sun time');
-            this.scheduledEvents[index].rules[rindex].rule = new Date(_sunTimes[this.scheduledEvents[index].rules[rindex].original]);
-            this.scheduledEvents[index].rules[rindex].rule.setTime(this.scheduledEvents[index].rules[rindex].rule.getTime() + (this.scheduledEvents[index].rules[rindex].delta * 1000));
-            this.scheduledEvents[index].rules[rindex].sunTime = true;
-            console.log(this.uName + ': Sun time ' + this.scheduledEvents[index].rules[rindex].original + ' for start of schedule. Actual scheduled time is ' + this.scheduledEvents[index].rules[rindex].rule);
+         if ((typeof rule.original == 'string') && _sunTimes[rule.original]) {
+            rule.rule = new Date(_sunTimes[rule.original]);
+            var delta = rule.delta;
+
+            if (rule.random) {
+               var sunDate = rule.rule.toDateString();
+               if (rule.randomDate !== sunDate) {
+                  rule.randomDelta = Math.floor(Math.random() * (Math.abs(delta) + 1)) * ((delta < 0) ? -1 : 1);
+                  rule.randomDate = sunDate;
+               }
+               delta = rule.randomDelta;
+            }
+
+            rule.rule.setTime(rule.rule.getTime() + (delta * 1000));
+            rule.sunTime = true;
+            console.log(this.uName + ': Sun time ' + rule.original + ' for start of schedule. Actual scheduled time is ' + rule.rule);
          }
-         else if (this.scheduledEvents[index].rules[rindex].random) {
-            //  *** TBD how do we intepret CRON? Only a subset, one time per day per rule?
+         else if (rule.random) {
+            throw new Error(this.uName + ": Random offsets require a named sun time: " + rule.original);
          }
       }
    }
@@ -357,6 +369,7 @@ Schedule.prototype.getInitialValue = function() {
 
 Schedule.prototype.addEvent = function(_event) {
    this.createEventFromConfig(_event);
+   this.setSunTimes(this.owner.getSunTimes());
    this.scheduleEvent(this.scheduledEvents[this.scheduledEvents.length - 1]);
 };
 
