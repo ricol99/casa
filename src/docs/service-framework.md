@@ -438,7 +438,7 @@ Hue group reads share the existing per-device audit deadline, including membersh
 
 ## Opt-in Kasa power correction
 
-Kasa Services accept `auditCorrectPower: true`, disabled by default. Correction uses the existing queue mode; `waitForCompletion` remains optional and defaults to false. It is not enabled or required by correction. No existing configuration is changed. Hue supports the same power-only option as described below; other adapters retain read-only audits.
+Kasa Services support `AUDIT-CORRECTION-ENABLED`, disabled by default. Configuration `auditCorrectPower: true` supplies its initial value. Correction uses the existing queue mode; `waitForCompletion` remains optional and defaults to false. It is not enabled or required by correction. No existing configuration is changed. Hue supports the same power-only option as described below; other adapters retain read-only audits.
 
 After a confirmed power mismatch, the Service queues a correction through the same queue as normal commands and invokes the plug's normal `processSetState` write path. Immediately before dispatch it rechecks the active audit, node/property identity, valid/non-cold/writable model, a write-enabled subscription mapping, current power and service revision. If a normal update has arrived (including a change away and back), it discards the correction as `superseded`. This conservative service-wide revision can also defer a correction when another plug is active. No property alignment or manual/scene change is performed.
 
@@ -450,7 +450,7 @@ A successful correction command is followed by a fresh power read. The original 
 
 ## Opt-in Hue power correction
 
-Hue Services also accept `auditCorrectPower: true`, defaulting to false. This uses the shared Service correction lifecycle used by Kasa. Normal commands keep the configured queue mode: default interval-paced asynchronous dispatch, with completion waiting optional. No deployed configuration is changed.
+Hue Services also support `AUDIT-CORRECTION-ENABLED`, defaulting to false, with `auditCorrectPower` supplying its configured initial value. This uses the shared Service correction lifecycle used by Kasa. Normal commands keep the configured queue mode: default interval-paced asynchronous dispatch, with completion waiting optional. No deployed configuration is changed.
 
 A confirmed individual-light power mismatch queues one power-only write through that node's existing `processSetState` path (`setLightState`). A group with one or more confirmed member power mismatches queues one power-only group write (`setGroupLightState`), not a separate correction per member. The payload contains only `on`; brightness and colour are not corrected. Conflicting overlapping groups are treated as configuration errors; there is no arbitration between group intentions.
 
@@ -459,3 +459,14 @@ The shared stale-model, validity, writable-mapping, lifecycle and identity check
 Verification freshly reads the individual light or the group's membership and every member light. Every member must be reachable and report the intended power, with unchanged membership and model revision, before the correction is marked verified. Incomplete readback or changed membership is unverified; an observed remaining mismatch is different. The original per-member observations remain intact, with a common correction outcome attached to the entries that triggered the group correction. This does not report a partially verified group as fully verified. Timeout, cancellation and late-callback handling reuse the shared correction lifecycle.
 
 `hue_power_correction_test.js` exercises default-off behaviour, power-only light/group dispatch, stale queued corrections, model changes during writes and verification with non-blocking normal commands, reversed callback order, bridge errors, unreachable members, remaining mismatches, deadlines and changed group membership. It uses the real Service queue and Hue node write handlers with stand-in bridge callbacks. Existing Kasa correction, read-only audit, Hue group and queue tests cover the shared lifecycle. No live Hue write or deployment is claimed.
+
+## Runtime audit controls
+
+Every Service exposes writable Boolean properties through the existing generic property/Console API:
+
+- `AUDIT-ENABLED`: defaults to true (`auditEnabled` sets the configured initial value). False cancels the schedule and invalidates the active run, ignoring its late callbacks. Explicit `audit(callback)` calls also reject while disabled. Re-enabling after service startup schedules a fresh pass after queueQuant; readiness and subsequent interval behaviour remain unchanged.
+- `AUDIT-CORRECTION-ENABLED`: defaults to false (`auditCorrectPower` sets the configured initial value). Changes invalidate pending comparisons and corrections, including an off/on toggle, so old work cannot be revived. Enabling during a read defers correction until a fresh comparison. Disabling leaves read-only auditing active. Already dispatched hardware commands cannot be recalled; their result is superseded instead of verified if the control changed.
+
+Use the existing console `set` command on the selected service (for example `set AUDIT-ENABLED false` or `set AUDIT-CORRECTION-ENABLED true`), or generic `setProperty(name, boolean, {})`. Properties use private propagation so they do not change device-node properties. Standard property export/import applies; these are runtime controls, not a configuration-database rewrite. After cold/hot startup the effective property values determine scheduling. Kasa and Hue explicitly support power correction; other services remain read-only even when their correction property is true. No extra remote command, SourceBase change or second runtime flag is introduced.
+
+`service_audit_properties_test.js` checks configured defaults and generic Console API writes through Property and Source, disabling/re-enabling during pending reads, invalidating queued corrections on an off/on toggle, disabling during a write or verification, fresh successful correction after re-enable, and unsupported-service behaviour. Existing audit, correction and both queue-mode tests also pass. These are local tests with device stand-ins; no live console/hardware changes are claimed.

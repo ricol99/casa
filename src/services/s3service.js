@@ -46,6 +46,7 @@ S3Service.prototype.hotStart = function() {
 };
 
 S3Service.prototype.propertyAboutToChange = function(_propName, _propValue, _data) {
+   Service.prototype.propertyAboutToChange.call(this, _propName, _propValue, _data);
 
    if (_propName === "syncing") {
       this.syncing = _propValue;

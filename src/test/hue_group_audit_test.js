@@ -6,6 +6,7 @@ function fixture(wait) {
    Object.assign(service, { uName: ':hue', things: {}, queue: [], transactions: {}, queueTimer: null,
       queueQuant: 2, queueRetryLimit: 5, waitForCompletion: wait, processingTransaction: null,
       lastTransactionDispatch: null, auditRevision: 0, auditRun: null, auditReadTimeout: 200, ready: true });
+   service.properties = { "AUDIT-ENABLED": {value:true, getValue:function(){return this.value;}}, "AUDIT-CORRECTION-ENABLED": {value:false, getValue:function(){return this.value;}} };
    var group = { name: 'group', uName: ':hue:group', type: 'hueservicelightgroup', id: '4',
       subscribers: { ':room': { properties: { power: 'power', brightness: 'brightness' } } },
       properties: { power: {value: true, valid: true, cold: false}, brightness: {value: 50, valid: true, cold: false} },

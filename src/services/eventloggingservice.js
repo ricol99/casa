@@ -45,6 +45,7 @@ EventLoggingService.prototype.hotStart = function() {
 };
 
 EventLoggingService.prototype.propertyAboutToChange = function(_propName, _propValue, _data) {
+   Service.prototype.propertyAboutToChange.call(this, _propName, _propValue, _data);
 
    if (_propName === "logging") {
       this.logging = _propValue;

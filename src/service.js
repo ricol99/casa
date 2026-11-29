@@ -32,9 +32,35 @@ function Service(_config, _owner) {
    this.queue = [];
    this.queueTimer = null;
    this.deviceTypes = util.copy(_config.deviceTypes);
+   this.supportsAuditPowerCorrection = false;
+   this.auditStarted = false;
+
+   this.ensurePropertyExists("AUDIT-ENABLED", "property",
+                             { valueType: "boolean", writable: true,
+                               initialValue: _config.hasOwnProperty("auditEnabled") ? _config.auditEnabled : true, propagation: "private" }, _config);
+
+   this.ensurePropertyExists("AUDIT-CORRECTION-ENABLED", "property",
+                             { valueType: "boolean", writable: true, initialValue: _config.auditCorrectPower === true, propagation: "private" }, _config);
 }
 
 util.inherits(Service, Thing);
+
+Service.prototype.propertyAboutToChange = function(_propName, _propValue, _data) {
+   Thing.prototype.propertyAboutToChange.call(this, _propName, _propValue, _data);
+
+   if ((_propName === "AUDIT-ENABLED" || _propName === "AUDIT-CORRECTION-ENABLED") && this.getProperty(_propName) !== _propValue) {
+      ++this.auditRevision;
+
+      if (_propName === "AUDIT-ENABLED") {
+         this.stopAudit();
+
+         // The property is committed after this hook; the timer sees the new value.
+         if (_propValue && this.auditStarted) {
+            this.scheduleAudit(this.queueQuant);
+         }
+      }
+   }
+};
 
 // Used to classify the type and understand where to load the javascript module
 Service.prototype.superType = function(_type) {
@@ -53,16 +79,19 @@ Service.prototype.import = function(_importObj) {
 
 Service.prototype.coldStart = function() {
    Thing.prototype.coldStart.call(this);
+   this.auditStarted = true;
    this.startAudit();
 };
 
 Service.prototype.hotStart = function() {
    Thing.prototype.hotStart.call(this);
+   this.auditStarted = true;
    this.startAudit();
 };
 
 // Override this to run soemthing just before process shutdown
 Service.prototype.goingDown = function(_err) {
+   this.auditStarted = false;
    this.stopAudit();
 };
 
@@ -266,7 +295,7 @@ Service.prototype.finishAuditTrackedTransaction = function(_callback) {
 // Audit observations never enter the property alignment or device write paths.
 Service.prototype.startAudit = function() {
    this.stopAudit();
-   this.scheduleAudit(this.queueQuant);
+   if (this.getProperty("AUDIT-ENABLED")) this.scheduleAudit(this.queueQuant);
 };
 
 Service.prototype.stopAudit = function() {
@@ -279,12 +308,13 @@ Service.prototype.stopAudit = function() {
 Service.prototype.scheduleAudit = function(_delay) {
    this.auditTimer = setTimeout(function() {
       this.auditTimer = null;
+      if (!this.getProperty("AUDIT-ENABLED")) return;
       if (!this.auditReady()) {
          this.scheduleAudit(1000);
          return;
       }
       this.audit(function() {
-         this.scheduleAudit(this.auditInterval);
+         if (this.getProperty("AUDIT-ENABLED")) this.scheduleAudit(this.auditInterval);
       }.bind(this));
    }.bind(this), _delay);
    this.auditTimer.unref();
@@ -308,6 +338,10 @@ Service.prototype.auditModelValue = function(_property, _model) {
 };
 
 Service.prototype.audit = function(_callback) {
+   if (!this.getProperty("AUDIT-ENABLED")) {
+      if (_callback) _callback(new Error("Service audit is disabled"));
+      return false;
+   }
    if (this.auditRun) {
       if (_callback) _callback(new Error("Service audit already running"));
       return false;
@@ -411,7 +445,7 @@ Service.prototype.finishAuditDevice = function(_request) {
    var results = _request.run.results.filter(function(_result) {
       return _result.device === _request.device.uName && _result.property === "power" && _result.status === "different";
    });
-   if (!this.auditCorrectPower || !results.length) return this.auditNextDevice(_request.run);
+   if (!this.supportsAuditPowerCorrection || !this.getProperty("AUDIT-CORRECTION-ENABLED") || !results.length) return this.auditNextDevice(_request.run);
    _request.correctionResults = results;
    this.auditReadTimer = setTimeout(this.completeAuditCorrection.bind(this, _request,
       new Error("Power correction timed out; outcome unknown")), this.auditReadTimeout);
@@ -427,7 +461,8 @@ Service.prototype.powerCorrectionIsCurrent = function(_request) {
       return device.subscribers[_name].sync.endsWith("write") &&
          device.subscribers[_name].properties.hasOwnProperty("power");
    });
-   return this.auditCorrectPower && writeMapped &&
+   return this.supportsAuditPowerCorrection && this.getProperty("AUDIT-ENABLED") &&
+      this.getProperty("AUDIT-CORRECTION-ENABLED") && writeMapped &&
       this.auditRun === _request.run && !_request.correctionFinished &&
       this.things[device.name] === device && !device.bowing &&
       this.auditRevision === _request.revision && power === _request.model.power.property &&

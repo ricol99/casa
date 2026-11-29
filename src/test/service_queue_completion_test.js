@@ -16,7 +16,11 @@ function fixture(option) {
    vm.runInNewContext(fs.readFileSync(require.resolve('../service'), 'utf8'), {
       module: module, exports: module.exports,
       require: function(name) {
-         if (name === './thing') return function() { this.uName = ':test'; };
+         if (name === './thing') {
+            function Thing() { this.uName = ':test'; }
+            Thing.prototype.ensurePropertyExists = function() {};
+            return Thing;
+         }
          assert.strictEqual(name, './util');
          return { inherits: util.inherits, copy: function(x) { return x; }, inspect: util.inspect, setTimeout: schedule };
       },

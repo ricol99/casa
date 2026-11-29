@@ -8,6 +8,7 @@ function fixture(prototype, wait) {
    Object.assign(service, { uName: ':test-service', things: {}, queue: [], transactions: {}, queueTimer: null,
       queueQuant: 1, queueRetryLimit: 5, waitForCompletion: !!wait, processingTransaction: null,
       lastTransactionDispatch: null, auditRevision: 0, auditRun: null, auditReadTimeout: 30, auditInterval: 30 });
+   service.properties = { "AUDIT-ENABLED": {value:true, getValue:function(){return this.value;}}, "AUDIT-CORRECTION-ENABLED": {value:false, getValue:function(){return this.value;}} };
    var device = { name: 'plug', uName: ':test-service:plug', type: 'hueservicelight', id: '1',
       host: 'test-host', port: 9999, alias: 'test-plug',
       subscribers: { ':lamp': { properties: { power: 'power' } } },

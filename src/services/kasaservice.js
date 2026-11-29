@@ -7,9 +7,9 @@ function KasaService(_config, _owner) {
    _config.deviceTypes = { "plug": "kasaserviceplug" };
 
    Service.call(this, _config, _owner);
+   this.supportsAuditPowerCorrection = true;
 
    this.devicesAvailable = {};
-   this.auditCorrectPower = _config.auditCorrectPower === true;
 }
 
 util.inherits(KasaService, Service);

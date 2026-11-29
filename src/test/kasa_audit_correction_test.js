@@ -17,7 +17,9 @@ function fixture(enabled, wait) {
    Object.assign(s, { uName:':kasa', things:{}, devicesAvailable:{}, queue:[], transactions:{},
       queueTimer:null, queueQuant:4, queueRetryLimit:5, optimiseTransactions:true,
       waitForCompletion:wait, processingTransaction:null, lastTransactionDispatch:null,
-      auditRevision:0, auditRun:null, auditReadTimeout:200, auditCorrectPower:enabled });
+      auditRevision:0, auditRun:null, auditReadTimeout:200, unusedFixtureFlag:enabled });
+   s.supportsAuditPowerCorrection = true;
+   s.properties = { "AUDIT-ENABLED": {value:true, getValue:function(){return this.value;}}, "AUDIT-CORRECTION-ENABLED": {value:enabled === true, getValue:function(){return this.value;}} };
    var node = Object.create(KasaPlug.prototype);
    Object.assign(node, {owner:s, name:'plug', uName:':kasa:plug', host:'fixture', port:9999, alias:'alias',
       subscribers:{':lamp':{sync:'write',properties:{power:'power'}}},

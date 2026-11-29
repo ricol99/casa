@@ -8,7 +8,9 @@ function fixture(group, enabled) {
    var s=Object.create(Hue.prototype);
    Object.assign(s,{uName:':hue',things:{},queue:[],transactions:{},queueTimer:null,queueQuant:3,queueRetryLimit:5,
       optimiseTransactions:true,waitForCompletion:false,processingTransaction:null,lastTransactionDispatch:null,
-      auditRevision:0,auditRun:null,auditReadTimeout:200,ready:true,auditCorrectPower:enabled});
+      auditRevision:0,auditRun:null,auditReadTimeout:200,ready:true});
+   s.supportsAuditPowerCorrection = true;
+   s.properties = { "AUDIT-ENABLED": {value:true, getValue:function(){return this.value;}}, "AUDIT-CORRECTION-ENABLED": {value:enabled === true, getValue:function(){return this.value;}} };
    var n=Object.create(group?Group.prototype:Light.prototype);
    Object.assign(n,{owner:s,name:'target',uName:':hue:target',id:'1',type:group?'hueservicelightgroup':'hueservicelight',
       subscribers:{':room':{sync:'write',properties:{power:'power'}}},serviceProps:['power'],
