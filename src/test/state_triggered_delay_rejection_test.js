@@ -4,12 +4,14 @@ var NamedObject = require('../namedobject');
 var State = require('../state');
 var StateProperty = require('../properties/stateproperty');
 var originalSetTimeout = util.setTimeout;
+var originalClearTimeout = util.clearTimeout;
 var timers = [];
 util.setTimeout = function(callback, duration, data) {
    var timer = { callback: callback, duration: duration, data: data };
    timers.push(timer);
    return timer;
 };
+util.clearTimeout = function(timer) { timer.cancelled = true; };
 function fixture(config, buffering, permitted) {
    var owner = new NamedObject({ name: 'room', type: 'thing' }, ':room');
    var calls = [], priorities = [];
@@ -94,7 +96,7 @@ try {
    timers[0].callback(timers[0].data);
    assert.deepStrictEqual(f.calls, ['property:entry']);
    assert.deepStrictEqual(errors, []);
-   // Characterisation only: immediate-transfer cleanup is deliberately unchanged.
+   // Immediate transfers cancel pending state-entry delays.
    var owner = new NamedObject({ name: 'room', type: 'thing' }, ':room');
    var machine = new StateProperty({ name: 'immediate', type: 'stateproperty', states: [
       { name: 'waiting', action: { property: 'entry', value: true, delay: 2 }, timeout: { duration: 0, nextState: 'done' } },
@@ -107,8 +109,9 @@ try {
    timers = [];
    machine.setState(null, 'waiting', false);
    assert.strictEqual(machine.currentState.name, 'done');
-   assert.strictEqual(machine.states.waiting.actionTimeouts.filter(Boolean).length, 1);
+   assert.strictEqual(machine.states.waiting.actionTimeouts.filter(Boolean).length, 0);
+   assert.strictEqual(timers[0].cancelled, true);
    timers[0].callback(timers[0].data);
-   assert.strictEqual(effects[0].property, 'entry');
+   assert.deepStrictEqual(effects, [], 'late cancelled callback cannot produce an output');
    console.log('state_triggered_delay_rejection_test passed');
-} finally { util.setTimeout = originalSetTimeout; console.error = originalError; }
+} finally { util.setTimeout = originalSetTimeout; util.clearTimeout = originalClearTimeout; console.error = originalError; }

@@ -361,8 +361,13 @@ StateProperty.prototype.setState = function(_previousStateName, _nextStateName, 
                clearTimerResult.timeLeft = 1;
             }
 
-            currentMatchedState.exiting();
          }
+      }
+
+      // Immediate transfers leave a state that was initialised even during cold start.
+      var exitingState = _immediateTransfer ? this.matchState(_previousStateName) : currentMatchedState;
+      if (exitingState) {
+         exitingState.exiting();
       }
 
       if (nextMatchedState) {
