@@ -362,7 +362,7 @@ Service.prototype.auditNextDevice = function(_run) {
    if (_run.index === _run.devices.length) {
       this.lastAudit = { startedAt: _run.startedAt, completedAt: Date.now(), results: _run.results };
       this.auditRun = null;
-      console.info(this.uName + ": Service audit " + JSON.stringify(this.lastAudit));
+      console.log(this.uName + ": Service audit " + JSON.stringify(this.lastAudit));
       if (_run.callback) _run.callback(null, this.lastAudit);
       return;
    }
