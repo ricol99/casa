@@ -1,6 +1,6 @@
 # Casa Configuration Authoring Guide — v0.3
 
-Runtime reference: Casa device repository at `5ebb6344c78dd15b180366aee6b20d3d71fdea56`. Unified deployment model reference: schema `0.1`.
+Runtime reference: Casa device repository at `5c87cf64a3ed5152aabb1fce4ec3845ca98f8ccd`. Unified deployment model reference: schema `0.1`.
 
 Configuration and composition guidance by Hannah and Casa Codex. This guide covers Casa device software; Casa Cloud software is separate.
 
@@ -508,7 +508,7 @@ Guards accept `property`, expected `value` (default true for source/action prope
 
 Action handlers run before property/event output processing and before the trigger's requested transition. Handlers are not placed in the property/event deduplication buffer. A source's own `handler` remains a separate transition callback; source `nextState` takes precedence over it. An action-level guard does not guard the transition itself.
 
-A delayed entry action rechecks its guards before execution. `active: false` guards do not start or cancel timers through live updates; a false guard at expiry still suppresses execution. Normal state exit cancels pending entry delays, and hot start restores remaining delay and guarded-action tracking. Immediate transition chains currently bypass normal exit cleanup, so an entry delay can survive an immediate transition (including a zero-duration timeout). Avoid relying on cancellation in those chains.
+A delayed entry action rechecks its guards before execution. `active: false` guards do not start or cancel timers through live updates; a false guard at expiry still suppresses execution. Leaving a state cancels its pending entry delays, including during immediate transitions caused by matching guards, sources, counters or zero-duration timeouts, and during startup. This includes `delay: 0` when the state is left before its callback runs. Re-entering the state starts fresh entry delays; the final state in an immediate chain retains its own delays. Immediate entry actions and zero-duration timeout actions still run in their existing order, subject to control and buffering. Timeout inheritance and action buffering are unchanged. Hot start restores remaining delays and guarded-action tracking for pending actions.
 
 ### Ownership, release and tie behaviour
 
@@ -1006,7 +1006,7 @@ The example abbreviates the `config` and `children` from the full room definitio
 
 Follow the restrictions beside each field and validate the configuration in its intended environment. The isolated examples exercise construction, state transitions, timers, arbitration and propagation with HTTP/discovery suppressed; they do not establish physical hardware or provider behaviour. Use the example runner and `verification.txt` for reproducible checks, and the focused tests under `src/test` for specific interfaces. A complete suite is not rerun for every change.
 
-- Delays are supported only for state-entry actions without `source`. Entry actions combining `source` and `delay`, and source/counter/timeout actions with a delay, are diagnosed with `console.error` and skipped. Immediate transition chains do not perform normal entry-delay cleanup. Arbitration and buffering can combine or suppress property/event outputs, including zero-duration timeout actions.
+- Delays are supported only for state-entry actions without `source`. Entry actions combining `source` and `delay`, and source/counter/timeout actions with a delay, are diagnosed with `console.error` and skipped. Arbitration and buffering can combine or suppress property/event outputs, including zero-duration timeout actions.
 - Hot-start timer restoration has simulated-timer coverage; validate the actual supervised shutdown/restart and recovery sequence before relying on it operationally.
 - Hardware adapters and external Services need environment-specific checks. Command acceptance and model state do not independently confirm physical output; a Hue-controlled lock output is not a bolt-position sensor.
 - Focused audit tests use simulated clients. Hue power correction has live exercise coverage; Kasa correction does not yet have equivalent live verification. Brightness scaling has local light/group test coverage, but the deployed audit observed off lights and could not confirm an active brightness comparison.
