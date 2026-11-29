@@ -463,6 +463,11 @@ State.prototype.checkGuard = function(_guardedObject, _activeQueue) {
 // Triggered actions are checked once, without registering active guard listeners.
 State.prototype.filterTriggeredActions = function(_actions) {
    return _actions.filter((action) => {
+      if (action.hasOwnProperty("delay")) {
+         console.error(this.uName + ": delay is unsupported in source, counter and timeout actions; skipping action " +
+                       (action.handler || action.property || action.event));
+         return false;
+      }
       var guards = action.hasOwnProperty("guard") ? [action.guard] : action.guards;
       if (!guards) {
          return true;
