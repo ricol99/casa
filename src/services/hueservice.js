@@ -196,7 +196,7 @@ HueService.prototype.convertProperties = function(_properties) {
                config.on = _properties[prop];
                break;
             case "brightness":
-               config.bri = Math.floor(parseFloat(_properties[prop] * 255 / 100));
+               config.bri = Math.floor(parseFloat(_properties[prop] * 254 / 100));
                break;
             case "hue":
                config.hue = Math.floor(parseFloat(_properties[prop] * 65535 / 360));
