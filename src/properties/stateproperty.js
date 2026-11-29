@@ -421,6 +421,16 @@ StateProperty.prototype.alignProperties = function(_properties) {
 StateProperty.prototype.alignActions = function(_actions, _priority) {
 
    if (_actions) {
+      var outputActions = [];
+      for (var h = 0; h < _actions.length; ++h) {
+         if (_actions[h].hasOwnProperty("handler")) {
+            this.launchActionFunction(_actions[h].handler, _priority);
+         }
+         else {
+            outputActions.push(_actions[h]);
+         }
+      }
+      _actions = outputActions;
       this.processActionsInternal(_actions);
 
       if (this.bufferingActions) {
