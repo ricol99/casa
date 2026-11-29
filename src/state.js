@@ -10,6 +10,7 @@ function State(_config, _owner) {
    this.activeGuardedSources = [];
    this.activeGuardedActions = [];
    this.actionTimeouts = [];
+   this.delayedActionGuards = {};
 
    if (_config.hasOwnProperty("regEx")) {
       this.regEx = new RegExp(_config.regEx);
@@ -241,6 +242,7 @@ State.prototype.superType = function(_type) {
 State.prototype.export = function(_exportObj) {
    NamedObject.prototype.export.call(this, _exportObj);
    _exportObj.priority = this.priority;
+   _exportObj.delayedActionGuards = util.copy(this.delayedActionGuards, true);
    //_exportObj.activeGuardedSources = [];
 
    _exportObj.activeGuardedSources = util.copyMatch(this.activeGuardedSources, (_source, _prop) => {
@@ -271,6 +273,7 @@ State.prototype.export = function(_exportObj) {
 State.prototype.import = function(_importObj) {
    NamedObject.prototype.import.call(this, _importObj);
    this.priority = _importObj.priority;
+   this.delayedActionGuards = util.copy(_importObj.delayedActionGuards || {}, true);
 
    this.activeGuardedSources = util.copyMatch(_importObj.activeGuardedSources, (_source, _prop) => {
       return (_prop === "sourceListener") ? { replace: this.owner.fetchOrCreateSourceListener(_source) } : true;
@@ -300,16 +303,10 @@ State.prototype.hotStart = function() {
 
       if (this.actionTimeouts[i]) {
 
-         this.actionTimeouts[i].timeout = util.setTimeout( (_index) => {
-
-            if (this.actionTimeouts[_index].action.hasOwnProperty("handler")) {
-               this.launchActionHandlers([ this.actionTimeouts[_index].action]);
-            }
-
-            this.owner.alignActions([this.actionTimeouts[_index].action], this.priority);
-            this.actionTimeouts[_index] = null;
-
-         }, this.actionTimeouts[i].timeout, i);
+         if (this.actionTimeouts[i].hasOwnProperty("actionIndex")) {
+            this.actionTimeouts[i].action = this.actions[this.actionTimeouts[i].actionIndex];
+         }
+         this.armDelayedAction(i, this.actionTimeouts[i].timeout);
       }
    }
 };
@@ -346,6 +343,7 @@ State.prototype.initialise = function(_parentPropertyPriorityDefined, _parentPro
 };
 
 State.prototype.processSourceEvent = function(_sourceEventName, _name, _value) {
+   this.processDelayedActionGuards(_name);
    var sources = null;
    var source = this.checkActiveSourceGuards(_name, _value);
 
@@ -597,6 +595,64 @@ State.prototype.checkActiveSourceGuards = function(_propName, _propValue) {
    return null;
 };
 
+// One delayed execution per continuous period in which all guards are satisfied.
+State.prototype.updateDelayedActionGuard = function(_actionIndex) {
+   var action = this.actions[_actionIndex];
+   var satisfied = this.checkGuard(action);
+
+   if (!satisfied) {
+      this.delayedActionGuards[_actionIndex] = false;
+      for (var i = 0; i < this.actionTimeouts.length; ++i) {
+         if (this.actionTimeouts[i] && this.actionTimeouts[i].actionIndex === _actionIndex) {
+            util.clearTimeout(this.actionTimeouts[i].timeout);
+            this.actionTimeouts[i] = null;
+         }
+      }
+   }
+   else if (!this.delayedActionGuards[_actionIndex]) {
+      this.delayedActionGuards[_actionIndex] = true;
+      this.actionTimeouts.push({ action: action, actionIndex: _actionIndex });
+      this.armDelayedAction(this.actionTimeouts.length - 1, action.delay * 1000);
+   }
+};
+
+State.prototype.processDelayedActionGuards = function(_propName) {
+   if (this.actions) {
+      for (var a = 0; a < this.actions.length; ++a) {
+         var action = this.actions[a];
+         if (action.hasOwnProperty("delay") && action.guards) {
+            for (var g = 0; g < action.guards.length; ++g) {
+               if (action.guards[g].active && action.guards[g].property === _propName) {
+                  this.updateDelayedActionGuard(a);
+                  break;
+               }
+            }
+         }
+      }
+   }
+};
+
+State.prototype.armDelayedAction = function(_index, _duration) {
+   var entry = this.actionTimeouts[_index];
+   entry.timeout = util.setTimeout((_timerIndex) => {
+      // A cancelled callback must not act on a reused slot after state re-entry.
+      if (this.actionTimeouts[_timerIndex] !== entry) {
+         return;
+      }
+      this.actionTimeouts[_timerIndex] = null;
+      if (entry.action.guards && !this.checkGuard(entry.action)) {
+         if (entry.hasOwnProperty("actionIndex")) {
+            this.delayedActionGuards[entry.actionIndex] = false;
+         }
+         return;
+      }
+      var actions = this.launchActionHandlers([entry.action]);
+      if (actions.length > 0) {
+         this.owner.alignActions(actions, this.priority);
+      }
+   }, _duration, _index);
+};
+
 State.prototype.filterActions = function(_actions) {
 
    if (!_actions) {
@@ -609,19 +665,13 @@ State.prototype.filterActions = function(_actions) {
 
       if (_actions[i].hasOwnProperty("delay")) {
 
-         this.actionTimeouts.push({ action: _actions[i], timeout: util.setTimeout( (_index) => {
-
-            if ((this.actionTimeouts.length > _index) && this.actionTimeouts[_index]) {
-
-               if ( this.actionTimeouts[_index].action.hasOwnProperty("handler")) {
-                  this.launchActionHandlers([ this.actionTimeouts[_index].action]);
-               }
-
-               this.owner.alignActions([this.actionTimeouts[_index].action], this.priority);
-               this.actionTimeouts[_index] = null;
-            }
-
-         }, _actions[i].delay*1000, this.actionTimeouts.length)});
+         if (_actions[i].guards) {
+            this.updateDelayedActionGuard(this.actions.indexOf(_actions[i]));
+         }
+         else {
+            this.actionTimeouts.push({ action: _actions[i] });
+            this.armDelayedAction(this.actionTimeouts.length - 1, _actions[i].delay * 1000);
+         }
       }
       else if (this.checkGuard(_actions[i], this.activeGuardedActions)) {
          newActions.push(_actions[i]);
@@ -719,6 +769,7 @@ State.prototype.checkSourceProperties = function() {
 };
 
 State.prototype.exiting = function(_event, _value) {
+   this.delayedActionGuards = {};
    this.activeGuardedSources = [];
    this.activeGuardedActions = [];
 
