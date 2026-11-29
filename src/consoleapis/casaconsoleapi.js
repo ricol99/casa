@@ -572,7 +572,7 @@ CasaConsoleApi.prototype.replaceDb = function(_session, _params, _callback) {
       return _callback("Database payload is malformed");
    }
 
-   this.dbService.replaceDbFromDocs(payload.dbName, payload.docs, _callback);
+   this.dbService.replaceDbFromDocs(payload.dbName, payload.docs, _callback, { expectedRevision: payload.expectedRevision });
 };
 
 CasaConsoleApi.prototype.replaceDbs = function(_session, _params, _callback) {

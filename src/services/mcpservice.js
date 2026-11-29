@@ -795,45 +795,22 @@ McpService.prototype.handleManagementTool = function(_id, _params, _response) {
       }
       this.configWriteInProgress = true;
    }
-   this.invokeConsoleCommand(args.scope === "casa" ? casa : this.gang, "exportDb", [], (error, docs) => {
-      if (error) { this.configWriteInProgress = false; return fail(error); }
-      var revision = this.configurationRevision(docs);
-      if (!deploy) return reply({ casaName: casa.name, scope: args.scope, dbName: dbName, revision: revision, docs: docs });
-      if (revision !== args.expectedRevision) {
-         this.configWriteInProgress = false;
-         return fail("Configuration changed; export it again before deploying");
-      }
-      var fs = require("fs");
-      var path = require("path");
-      var backup = path.join(this.gang.configPath(), dbName + ".mcp-backup-" + Date.now() + "-" + crypto.randomBytes(4).toString("hex") + ".json");
-      fs.writeFile(backup, JSON.stringify({ dbName: dbName, revision: revision, docs: docs }, null, 2), { flag: "wx", mode: 0o600 }, (backupError) => {
-         if (backupError) { this.configWriteInProgress = false; return fail(backupError); }
-         this.invokeConsoleCommand(casa, "replaceDb", [{ dbName: dbName, docs: args.docs }], (writeError) => {
-            if (writeError) {
-               return this.invokeConsoleCommand(casa, "replaceDb", [{ dbName: dbName, docs: docs }], (restoreError) => {
-                  this.configWriteInProgress = false;
-                  return fail("Deployment failed; backup: " + backup + "; rollback " + (restoreError ? "failed: " + String(restoreError) : "completed") + "; " + String(writeError));
-               });
-            }
-            this.invokeConsoleCommand(args.scope === "casa" ? casa : this.gang, "exportDb", [], (readError, savedDocs) => {
-               this.configWriteInProgress = false;
-               if (readError) return fail("Configuration saved but readback failed; backup: " + backup + "; " + String(readError));
-               var savedRevision = this.configurationRevision(savedDocs);
-               if (savedRevision !== this.configurationRevision(args.docs)) {
-                  return fail("Configuration readback differs from requested documents; export before retrying; backup: " + backup);
-               }
-               return reply({ ok: true, casaName: casa.name, dbName: dbName,
-                  revision: savedRevision, backup: backup, restartRequired: true, appliedToRuntime: false });
-            });
-         });
+   if (!deploy) {
+      return this.invokeConsoleCommand(args.scope === "casa" ? casa : this.gang, "exportDb", [], (error, docs) => {
+         if (error) return fail(error);
+         reply({ casaName: casa.name, scope: args.scope, dbName: dbName, revision: this.configurationRevision(docs), docs: docs });
       });
+   }
+   this.invokeConsoleCommand(casa, "replaceDb", [{ dbName: dbName, docs: args.docs, expectedRevision: args.expectedRevision }], (error, result) => {
+      this.configWriteInProgress = false;
+      if (error) return fail(error);
+      reply({ ok: true, casaName: casa.name, dbName: dbName, revision: result.revision,
+         backup: result.backup, restartRequired: true, appliedToRuntime: false });
    });
 };
 
 McpService.prototype.configurationRevision = function(_docs) {
-   // NeDB read order is not a revision; hash a stable ordering of stored documents.
-   var ordered = _docs.slice().sort(function(a, b) { return String(a._id).localeCompare(String(b._id)); });
-   return crypto.createHash("sha256").update(JSON.stringify(ordered)).digest("hex");
+   return require('../db').prototype.configurationRevision(_docs);
 };
 
 McpService.prototype.restartCasaProcess = function() {

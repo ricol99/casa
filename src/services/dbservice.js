@@ -2,6 +2,7 @@ var util = require('util');
 var WebService = require('./webservice');
 var request = require('request');
 var Db = require('../db');
+var path = require('path');
 
 function DbService(_config, _owner) {
    WebService.call(this, _config, _owner);
@@ -180,71 +181,36 @@ DbService.prototype.getDbHash = function(_dbName) {
    return db.getHash();
 };
 
-DbService.prototype.replaceDbFromDocs = function(_dbName, _docs, _callback) {
-
-   if (!_dbName) {
-      return _callback("Database name not provided");
-   }
-
-   if (!(_docs instanceof Array)) {
-      return _callback("Database documents not provided");
-   }
-
-   var db = new Db(_dbName, this.gang.configPath(), true, this.gang);
-   var callbackCalled = false;
-
-   var callbackOnce = (_err, _result) => {
-
-      if (!callbackCalled) {
-         callbackCalled = true;
-         _callback(_err, _result);
+DbService.prototype.replaceDbFromDocs = function(_dbName, _docs, _callback, _options, _outputPath) {
+   if (!_dbName || path.basename(_dbName) !== _dbName) return _callback("Invalid database name");
+   if (!Array.isArray(_docs)) return _callback("Database documents not provided");
+   var outputPath = _outputPath || this.gang.configPath();
+   var filename = path.resolve(outputPath, _dbName + ".db");
+   var db = this.gang.getDb ? this.gang.getDb(_dbName) : null;
+   if (db && path.resolve(db.dbFullName) !== filename) db = null;
+   if (!this.gang.replacementDbs) this.gang.replacementDbs = {};
+   db = db || this.gang.replacementDbs[filename];
+   var replaced = (error, result) => {
+      if ((!error || error.committed) && !_outputPath && this.gang.getDb(_dbName) !== db) {
+         db.setOwner(this.gang);
+         this.gang.dbs[_dbName] = db;
+         if (_dbName === this.gang.name + "-db") this.gang.gangDb = db;
+         if (this.gang.casa && _dbName === this.gang.casa.name + "-db") this.gang.casa.db = db;
       }
+      _callback(error, result);
    };
-
-   db.on('connected', () => {
-      var afterAppend = (_appendErr) => {
-
-         if (_appendErr) {
-            return callbackOnce(_appendErr);
-         }
-
-         db.updateHashInternal((_hashErr, _hash) => {
-
-            if (_hashErr) {
-               return callbackOnce(_hashErr);
-            }
-
-            db.setOwner(this.gang);
-            this.gang.dbs[_dbName] = db;
-
-            if (_dbName === (this.gang.name + "-db")) {
-               this.gang.gangDb = db;
-            }
-
-            if (this.gang.casa && (_dbName === (this.gang.casa.name + "-db"))) {
-               this.gang.casa.db = db;
-            }
-
-            callbackOnce(null, { dbName: _dbName, hash: _hash });
-         });
-      };
-
-      if (_docs.length === 0) {
-         return afterAppend(null);
-      }
-
-      db.append(_docs, afterAppend);
+   if (db) {
+      if (!db.db || !db.db.executor.ready) return _callback("Database is loading");
+      return db.replaceFromDocs(_docs, _options, replaced);
+   }
+   // Offline downloads also keep one wrapper per destination. Never unlink an existing file.
+   db = new Db(_dbName, outputPath, false);
+   this.gang.replacementDbs[filename] = db;
+   db.db = new (require('nedb'))({ filename: filename });
+   db.db.loadDatabase((error) => {
+      if (error) { delete this.gang.replacementDbs[filename]; return _callback(error); }
+      db.replaceFromDocs(_docs, _options, replaced);
    });
-
-   db.on('error', (_data) => {
-      callbackOnce(_data && _data.error ? _data.error : "Unable to write database");
-   });
-
-   db.on('connect-error', (_data) => {
-      callbackOnce(_data && _data.error ? _data.error : "Unable to create database");
-   });
-
-   db.connect();
 };
 
 DbService.prototype.dbsRequested = function(_request, _response) {
@@ -290,17 +256,7 @@ DbService.prototype.updateGangDbFromPeer = function(_address, _port, _callback) 
          _callback("Unable to retrieve peer db, err: " + _err);
       }
       else {
-         this.gang.gangDb = new Db(this.gang.name+"-db", this.gang.configPath(), true);
-
-         this.gang.gangDb.on('connected', () => {
-            this.gang.gangDb.append(_docs, _callback);
-         });
-
-         this.gang.gangDb.on('connect-error', (_data) => {
-            return _callback(_data.error);
-         });
-
-         this.gang.gangDb.connect();
+         this.replaceDbFromDocs(this.gang.name + "-db", _docs, _callback);
       }
    });
 };
@@ -337,16 +293,7 @@ DbService.prototype.getAndWritePeerDb = function(_dbName, _address, _port, _outp
          return _callback(_err);
       }
 
-      var db = new Db(_dbName, _outputPath, true);
-
-      db.on('connected', () => {
-
-         db.append(_docs, (_err, _result) => {
-            _callback(_err, true);
-         });
-      });
-
-      db.connect();
+      this.replaceDbFromDocs(_dbName, _docs, (error) => _callback(error, !error), {}, _outputPath);
    });
 };
 

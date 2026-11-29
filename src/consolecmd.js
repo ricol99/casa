@@ -1,7 +1,6 @@
 var util = require('util');
 var NamedObject = require('./namedobject');
 var Gang = require('./gang');
-var Db = require('./db');
 var commandLineArgs = require('command-line-args');
 var fs = require('fs');
 
@@ -94,42 +93,9 @@ ConsoleCmd.prototype.writeSyncedDb = function(_dbName, _docs, _callback) {
       return _callback("Remote exportDb did not return database documents");
    }
 
-   var db = new Db(_dbName, this.gang.configPath(), true, null);
-
-   db.on('connected', () => {
-      var afterAppend = (_err) => {
-
-         if (_err) {
-            return _callback(_err);
-         }
-
-         db.updateHashInternal((_hashErr) => {
-
-            if (_hashErr) {
-               return _callback(_hashErr);
-            }
-
-            db.setOwner(this.gang);
-            _callback(null, db);
-         });
-      };
-
-      if (_docs.length === 0) {
-         return afterAppend(null);
-      }
-
-      db.append(_docs, afterAppend);
+   this.dbService.replaceDbFromDocs(_dbName, _docs, (error) => {
+      _callback(error, error ? undefined : this.gang.getDb(_dbName));
    });
-
-   db.on('error', (_data) => {
-      _callback(_data && _data.error ? _data.error : "Unable to write database");
-   });
-
-   db.on('connect-error', (_data) => {
-      _callback(_data && _data.error ? _data.error : "Unable to create database");
-   });
-
-   db.connect();
 };
 
 ConsoleCmd.prototype.finishDbSyncPull = function(_dbName, _docs, _state, _afterWrite, _callback) {
