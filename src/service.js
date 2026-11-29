@@ -19,8 +19,15 @@ function Service(_config, _owner) {
 
    this.optimiseTransactions = _config.hasOwnProperty("optimiseTransactions") ? _config.optimiseTransactions : true;
    this.queueQuant = _config.hasOwnProperty("queueQuant") ? _config.queueQuant : 100;
+   this.waitForCompletion = _config.hasOwnProperty("waitForCompletion") ? _config.waitForCompletion : false;
+   this.processingTransaction = null;
+   this.lastTransactionDispatch = null;
    this.queueRetryLimit = _config.hasOwnProperty("queueRetryLimit") ? _config.queueRetryLimit : 5;
    this.localThings = _config.hasOwnProperty("localThings") ? _config.localThings : true;
+   this.auditInterval = _config.hasOwnProperty("auditInterval") ? _config.auditInterval : 30 * 60 * 1000;
+   this.auditReadTimeout = _config.hasOwnProperty("auditReadTimeout") ? _config.auditReadTimeout : 10000;
+   this.auditRevision = 0;
+   this.auditRun = null;
    this.transactions = {};
    this.queue = [];
    this.queueTimer = null;
@@ -46,14 +53,17 @@ Service.prototype.import = function(_importObj) {
 
 Service.prototype.coldStart = function() {
    Thing.prototype.coldStart.call(this);
+   this.startAudit();
 };
 
 Service.prototype.hotStart = function() {
    Thing.prototype.hotStart.call(this);
+   this.startAudit();
 };
 
 // Override this to run soemthing just before process shutdown
 Service.prototype.goingDown = function(_err) {
+   this.stopAudit();
 };
 
 // Create a service node, if needed
@@ -107,6 +117,7 @@ Service.prototype.findOrCreateNode = function(_type, _id) {
 };
 
 Service.prototype.notifyChange = function(_serviceNode, _propName, _propValue, _data, _subscriber) {
+   ++this.auditRevision;
 
    if (this.optimiseTransactions && _data.hasOwnProperty("transaction") && this.transactions.hasOwnProperty(_serviceNode.name + "-" + _data.transaction + "-" + "propertyChanged")) {
       this.transactions[_serviceNode.name + "-" + _data.transaction + "-" + "propertyChanged"].properties[_propName] = _propValue;
@@ -129,6 +140,7 @@ Service.prototype.notifyChange = function(_serviceNode, _propName, _propValue, _
 };
 
 Service.prototype.notifyEvent = function(_serviceNode, _eventName, _data, _subscriber) {
+   ++this.auditRevision;
 
    if (this.optimiseTransactions && _data.hasOwnProperty("transaction") && this.transactions.hasOwnProperty(_serviceNode.name + "-" + _data.transaction + "-" + "eventRaised")) {
       this.transactions[_serviceNode.name + "-" + _data.transaction + "-" + "eventRaised"].events[_eventName] = true;
@@ -152,6 +164,7 @@ Service.prototype.notifyEvent = function(_serviceNode, _eventName, _data, _subsc
 };
 
 Service.prototype.queueTransaction = function(_serviceNode, _transactionObj) {
+   if (_transactionObj.action !== "auditRead") ++this.auditRevision;
    _transactionObj.queued = _transactionObj.hasOwnProperty("queued") ? _transactionObj.queued + 1 : 1;
 
    if (_transactionObj.queued > this.queueRetryLimit) {
@@ -181,7 +194,12 @@ Service.prototype.queueTransaction = function(_serviceNode, _transactionObj) {
 
 Service.prototype.pokeQueue = function() {
 
-   if (!this.queueTimer && this.queue.length > 0) {
+   if (!this.queueTimer && this.queue.length > 0 && !(this.waitForCompletion && this.processingTransaction)) {
+
+      var delay = this.queueQuant;
+      if (this.waitForCompletion && this.lastTransactionDispatch !== null) {
+         delay = Math.max(0, this.queueQuant - (Date.now() - this.lastTransactionDispatch));
+      }
 
       this.queueTimer = util.setTimeout( () => {
 
@@ -195,19 +213,195 @@ Service.prototype.pokeQueue = function() {
             if (transactionObj.serviceNode.transactionReadyForProcessing(transactionObj)) {
                console.log(this.uName + ": Dispatching transaction for processing, " + util.inspect(transactionObj.properties));
 
+               if (this.waitForCompletion) {
+                  this.processingTransaction = transactionObj;
+               }
+
                setTimeout( (_transactionObj) => {
-                  Object.getPrototypeOf(_transactionObj.serviceNode)["process" + _transactionObj.action[0].toUpperCase() + _transactionObj.action.slice(1)].call(_transactionObj.serviceNode, _transactionObj, _transactionObj.callback);
+                  this.lastTransactionDispatch = Date.now();
+                  var callback = this.waitForCompletion ? this.completeTransaction.bind(this, _transactionObj) : _transactionObj.callback;
+                  if (_transactionObj.action !== "auditRead") {
+                     ++this.auditRevision;
+                     callback = this.finishAuditTrackedTransaction.bind(this, callback);
+                  }
+                  Object.getPrototypeOf(_transactionObj.serviceNode)["process" + _transactionObj.action[0].toUpperCase() + _transactionObj.action.slice(1)].call(_transactionObj.serviceNode, _transactionObj, callback);
                }, 0, transactionObj);
 
                this.queueTimer = null;
                this.pokeQueue();
             }
             else {
+               // Keep readiness retries paced even after a previous dispatch.
+               this.lastTransactionDispatch = Date.now();
                this.queueTimer = null;
                this.queueTransaction(transactionObj.serviceNode, transactionObj);
             }
          }
-      }, this.queueQuant);
+      }, delay);
+   }
+};
+
+// Only the active transaction can release the completion gate. Late duplicate
+// callbacks must not release a subsequent transaction or notify its caller twice.
+Service.prototype.completeTransaction = function(_transaction) {
+   if (this.processingTransaction !== _transaction) {
+      return;
+   }
+
+   try {
+      _transaction.callback.apply(null, Array.prototype.slice.call(arguments, 1));
+   }
+   finally {
+      this.processingTransaction = null;
+      this.pokeQueue();
+   }
+};
+
+// A normal operation finishing during a read also makes that comparison stale.
+Service.prototype.finishAuditTrackedTransaction = function(_callback) {
+   ++this.auditRevision;
+   _callback.apply(null, Array.prototype.slice.call(arguments, 1));
+};
+
+// Audit observations never enter the property alignment or device write paths.
+Service.prototype.startAudit = function() {
+   this.stopAudit();
+   this.scheduleAudit(this.queueQuant);
+};
+
+Service.prototype.stopAudit = function() {
+   clearTimeout(this.auditTimer);
+   clearTimeout(this.auditReadTimer);
+   this.auditTimer = null;
+   this.auditRun = null;
+};
+
+Service.prototype.scheduleAudit = function(_delay) {
+   this.auditTimer = setTimeout(function() {
+      this.auditTimer = null;
+      if (!this.auditReady()) {
+         this.scheduleAudit(1000);
+         return;
+      }
+      this.audit(function() {
+         this.scheduleAudit(this.auditInterval);
+      }.bind(this));
+   }.bind(this), _delay);
+   this.auditTimer.unref();
+};
+
+Service.prototype.auditReady = function() {
+   return true;
+};
+
+// Derived services return their existing mapped service nodes, not a new registry.
+Service.prototype.getAuditDevices = function() {
+   return [];
+};
+
+Service.prototype.readAuditDevice = function(_device, _callback) {
+   _callback(new Error("Device readback is not supported"));
+};
+
+Service.prototype.auditModelValue = function(_property, _model) {
+   return _model;
+};
+
+Service.prototype.audit = function(_callback) {
+   if (this.auditRun) {
+      if (_callback) _callback(new Error("Service audit already running"));
+      return false;
+   }
+
+   var devices = this.getAuditDevices();
+   var run = { startedAt: Date.now(), devices: devices, index: 0, results: [], callback: _callback };
+   this.auditRun = run;
+   if (devices.length === 0) {
+      run.results.push({ service: this.uName, status: "unverified", reason: "No supported mapped devices" });
+   }
+   this.auditNextDevice(run);
+   return true;
+};
+
+Service.prototype.auditNextDevice = function(_run) {
+   if (this.auditRun !== _run) return;
+   if (_run.index === _run.devices.length) {
+      this.lastAudit = { startedAt: _run.startedAt, completedAt: Date.now(), results: _run.results };
+      this.auditRun = null;
+      console.log(this.uName + ": Read-only audit " + JSON.stringify(this.lastAudit));
+      if (_run.callback) _run.callback(null, this.lastAudit);
+      return;
+   }
+
+   var device = _run.devices[_run.index++];
+   var model = {};
+   // Subscription mappings include pre-existing properties such as plug power.
+   for (var subscriber in device.subscribers) {
+      for (var property in device.subscribers[subscriber].properties) {
+         var prop = device.properties[property];
+         model[property] = { property: prop, value: device.getProperty(property), valid: prop.valid, cold: prop.cold };
+      }
+   }
+   if (Object.keys(model).length === 0) {
+      _run.results.push({ service: this.uName, device: device.uName, status: "unverified", reason: "No mapped properties" });
+      this.auditNextDevice(_run);
+      return;
+   }
+   var request = { run: _run, device: device, model: model, revision: this.auditRevision, completed: false };
+   this.auditReadTimer = setTimeout(this.completeAuditRead.bind(this, request, new Error("Device read timed out")), this.auditReadTimeout);
+   this.auditReadTimer.unref();
+   this.queueTransaction(this, { action: "auditRead", auditRequest: request,
+      callback: this.completeAuditRead.bind(this, request) });
+};
+
+Service.prototype.transactionReadyForProcessing = function(_transaction) {
+   return true;
+};
+
+Service.prototype.processAuditRead = function(_transaction, _callback) {
+   var request = _transaction.auditRequest;
+   if (request.completed || this.auditRun !== request.run) return _callback(null, {});
+   // Keep observations separate from ordinary model alignment.
+   try {
+      this.readAuditDevice(request.device, _callback, request);
+   }
+   catch (_error) {
+      _callback(_error);
+   }
+};
+
+Service.prototype.completeAuditRead = function(_request, _error, _reported) {
+   if (_request.completed || this.auditRun !== _request.run) return;
+   _request.completed = true;
+   clearTimeout(this.auditReadTimer);
+   var observations = _error ? [{ error: _error }] : _reported;
+   for (var i = 0; i < observations.length; ++i) {
+      this.recordAuditObservation(_request, observations[i]);
+   }
+   this.auditNextDevice(_request.run);
+};
+
+// A read may contain several observations, for example the lights in a Hue group.
+Service.prototype.recordAuditObservation = function(_request, _observation) {
+   var device = _request.device;
+   for (var property in _request.model) {
+      var model = _request.model[property];
+      var current = device.properties[property];
+      var result = { service: this.uName, device: device.uName, property: property,
+         modelValue: model.value, status: "unverified" };
+      if (_observation.member !== undefined) result.member = _observation.member;
+      if (_observation.error) result.reason = _observation.error.message || String(_observation.error);
+      else if (this.auditRevision !== _request.revision || this.things[device.name] !== device ||
+               device.bowing || current !== model.property ||
+               device.getProperty(property) !== model.value) result.reason = "Model or device changed during read";
+      else if (!model.valid || model.cold || !current.valid || current.cold) result.reason = "Model value is not ready";
+      else if (!_observation.values.hasOwnProperty(property)) result.reason = "No fresh comparable device value";
+      else {
+         result.reportedValue = _observation.values[property];
+         result.comparisonValue = this.auditModelValue(property, model.value);
+         result.status = result.comparisonValue === _observation.values[property] ? "matched" : "different";
+      }
+      _request.run.results.push(result);
    }
 };
 

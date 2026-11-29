@@ -253,4 +253,72 @@ function fixIds(_bridges) {
    }
 };
 
+HueService.prototype.auditReady = function() {
+   return this.ready;
+};
+
+HueService.prototype.getAuditDevices = function() {
+   return Object.keys(this.things).map(function(_name) { return this.things[_name]; }.bind(this));
+};
+
+HueService.prototype.readAuditDevice = function(_device, _callback, _request) {
+   if (!this.ready) return _callback(new Error("Hue bridge is not ready"));
+   if (_device.type === "hueservicelightgroup") {
+      this.hue.getGroup(_device.id, function(_error, _group) {
+         if (_error) return _callback(_error);
+         if (_group.lights.length === 0) return _callback(new Error("Hue group has no member lights"));
+         this.readAuditGroupMember({ lights: _group.lights, index: 0, observations: [],
+            request: _request, callback: _callback });
+      }.bind(this));
+   }
+   else {
+      this.readAuditLight(_device.id, function(_error, _properties) {
+         if (_error) return _callback(_error);
+         _callback(null, [{ values: _properties }]);
+      });
+   }
+};
+
+// Read members sequentially, retaining queueQuant spacing without queueing inside
+// the active transaction (which would deadlock waitForCompletion services).
+HueService.prototype.readAuditGroupMember = function(_context) {
+   if (_context.request.completed || this.auditRun !== _context.request.run) {
+      return _context.callback(new Error("Hue group audit ended before all members were read"));
+   }
+   if (_context.index === _context.lights.length) return _context.callback(null, _context.observations);
+   setTimeout(function() {
+      if (_context.request.completed || this.auditRun !== _context.request.run) {
+         return _context.callback(new Error("Hue group audit ended before all members were read"));
+      }
+      var member = _context.lights[_context.index++];
+      this.readAuditLight(member, function(_error, _properties) {
+         _context.observations.push({ member: member, values: _properties, error: _error });
+         this.readAuditGroupMember(_context);
+      }.bind(this));
+   }.bind(this), this.queueQuant);
+};
+
+HueService.prototype.readAuditLight = function(_id, _callback) {
+   this.hue.lightStatus(_id, function(_error, _light) {
+      if (_error) return _callback(_error);
+      if (!_light.state.reachable) return _callback(new Error("Hue light is unreachable"));
+      var properties = {};
+      var fields = { power: "on", brightness: "bri", hue: "hue", saturation: "sat", "colour-temp": "ct" };
+      for (var property in fields) {
+         // An off light can retain brightness/colour settings without displaying them.
+         if ((property === "power" || _light.state.on) && _light.state.hasOwnProperty(fields[property])) {
+            properties[property] = _light.state[fields[property]];
+         }
+      }
+      _callback(null, properties);
+   });
+};
+
+HueService.prototype.auditModelValue = function(_property, _model) {
+   var properties = {};
+   properties[_property] = _model;
+   var converted = this.convertProperties(properties);
+   return converted[Object.keys(converted)[0]];
+};
+
 module.exports = exports = HueService;

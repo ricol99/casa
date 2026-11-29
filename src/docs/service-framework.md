@@ -301,15 +301,13 @@ The base framework gives you:
 - service-local pacing
 - transaction coalescing before dispatch
 
-It does not automatically guarantee "wait for previous external call to fully finish before allowing the next one".
+`waitForCompletion` defaults to `false`: requests remain interval-paced and may be in flight concurrently, preserving existing behaviour.
 
-If a service needs strict in-flight serialization or request/response gating, it should enforce that in:
+Set `waitForCompletion: true` in a service's configuration to allow only one queued transaction to be in flight for that service. The next dispatch waits for both the handler's completion callback and the minimum `queueQuant` interval since dispatch. A slow completion does not add another full interval. Success and error callbacks both release the queue; duplicate completion callbacks are ignored. Readiness retries remain paced and retain the existing retry limit.
 
-- `transactionReadyForProcessing()`
-- service-specific busy/in-flight state
-- service-node logic
+Handlers must call their completion callback when the external operation finishes, including failures. An early callback cannot establish hardware completion; a missing callback leaves this service's queue waiting. There is no automatic completion timeout. Enable this option only for adapters with the appropriate callback contract. Calls that bypass this queue and adapters' separate internal queues are unaffected. No existing service configuration enables the option as part of this change.
 
-Do not assume the base queue alone gives protocol-level request/response sequencing.
+`service_queue_completion_test.js` checks default/explicit-false concurrent dispatch, completion-gated dispatch, interval preservation, slow and synchronous completion, failures, duplicate callbacks, arrivals during an active request and readiness retries using a deterministic clock.
 
 ## External To Internal Flow
 
@@ -414,3 +412,26 @@ The execution boundary is:
 - `ServiceNode`
 
 That is the pattern to preserve when extending Casa.
+
+## Read-only service audit
+
+`Service.audit(callback)` checks reported device values without aligning Casa properties or issuing corrective writes. Audit methods belong to `Service` and derived Services only. The lifecycle starts a scheduled pass after cold/hot start, then repeats 30 minutes after each completed pass. `auditInterval` is in milliseconds (default `1800000`); `auditReadTimeout` defaults to `10000` milliseconds per device, including queue delay. An adapter can delay scheduled passes with `auditReady()`; Hue waits for its bridge client. Invalid or cold model properties remain unverified rather than being compared as authoritative values.
+
+Only one audit runs per service. Device reads use the existing service queue and pacing, one audit request at a time. Normal control continues under the configured queue mode. An audit deadline finishes the observation, not the underlying hardware operation: with `waitForCompletion: true`, the queue still waits for the adapter callback. Late results cannot rewrite a completed audit. `stopAudit()` cancels scheduled work and discards results from the old run; the base `goingDown()` invokes it. Derived lifecycle overrides must call the base method to obtain that cleanup.
+
+Derived Services provide `getAuditDevices()`, `readAuditDevice(device, callback, request)` and, where conversion is needed, `auditModelValue(property, value)`. Read callbacks return an array of observations, each containing `values` or `error` and an optional `member` identifier. Single-device reads use the same shape as group reads. The request identifies the active run so multi-read adapters can stop after cancellation or expiry. Device nodes remain data/mapping sources; no audit methods are added to them. The framework uses existing subscription mappings and node properties, checks validity/cold state, and rejects comparisons if a model value or property instance changes, the node is replaced/bowed, or normal service traffic changes during the read. A service-wide revision also catches coalesced updates and values changing away and back. This deliberately favours an unverified result during activity. It is not a cross-device atomic snapshot or a guarantee about future physical state; completion accuracy remains dependent on the adapter.
+
+Initial fresh-read implementations:
+
+- Kasa plugs: `getPowerState()` requests current device information using the existing host/port or alias registry. It does not use the older node `getState` path or cached discovery information.
+- Individual Hue lights: `lightStatus()` reads reachable lights. Existing outbound conversion is reused for comparison. When a light is off, retained brightness/colour settings are not treated as displayed output.
+- Hue groups: `getGroup()` obtains the current member list, then `lightStatus()` reads each member sequentially with `queueQuant` spacing. The group's last action/aggregate state is not used as device evidence. Each member/property is compared with the group's model and reported with its Hue light ID in `member`. Unreachable/failed members remain unverified while other members are still checked. Empty groups are explicitly unverified. Overlapping groups are checked independently against their respective models; these reports do not choose which group should control a shared light.
+- Other Services report no supported mapped devices until their read implementation is added. Missing device values, unavailable devices, invalid/cold model values and read failures are unverified, not matches.
+
+The most recent report is held in `service.lastAudit`, returned to the callback and written to diagnostics. Entries contain service/device/property identifiers, the Casa `modelValue`, and, for comparable reads, `reportedValue` and `comparisonValue` in the device's units (for example Hue brightness 0–255). Status is `matched`, `different` or `unverified`, with a reason for the latter. Reports are observations only: there is no correction phase, new MCP tool, model update, mode change or configuration deployment.
+
+`service_audit_test.js` exercises both queue modes, matches/differences, missing/invalid/cold values, coalesced model changes, timeouts and late callbacks, overlapping-run rejection, scheduling/cancellation, Kasa host/alias reads and Hue conversion/unreachable/group handling. Device clients are stand-ins; no live device verification is claimed.
+
+Hue group reads share the existing per-device audit deadline, including membership lookup, pacing and member reads. If the deadline expires, the group is reported unverified rather than publishing a partial group as complete; later results are discarded and no further member reads are started. With completion waiting enabled, the transaction releases only when the outstanding read returns. Membership and readings are observations over time, not an atomic bridge snapshot. A Casa update during the read invalidates the comparison.
+
+`hue_group_audit_test.js` covers both queue modes, member identity/completeness, matching and mixed states, converted brightness, off lights, missing values, unreachable members, member/group failures, empty and overlapping groups, model-change rejection, timeout/cancellation and absence of corrective writes or model alignment. Existing individual-Hue/Kasa audit and queue tests remain applicable. These tests use stand-in bridge responses, not live hardware.

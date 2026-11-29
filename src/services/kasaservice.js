@@ -75,4 +75,17 @@ KasaService.prototype.transactionReadyForProcessing = function(_transaction) {
    return true;
 };
 
+// Fresh device reads for the read-only Service audit. Do not align model values.
+KasaService.prototype.getAuditDevices = function() {
+   return Object.keys(this.things).map(function(_name) { return this.things[_name]; }.bind(this));
+};
+
+KasaService.prototype.readAuditDevice = function(_device, _callback) {
+   var entry = this.devicesAvailable[_device.host + ":" + _device.port] || this.devicesAvailable[_device.alias];
+   if (!entry) return _callback(new Error("Device is unavailable"));
+   entry.device.getPowerState().then(function(_power) {
+      _callback(null, [{ values: { power: _power } }]);
+   }, _callback);
+};
+
 module.exports = exports = KasaService;
