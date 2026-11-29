@@ -1,6 +1,6 @@
 # Casa Configuration Authoring Guide — v0.3
 
-Runtime reference: Casa device repository at `284cacf17b4c104fa36b3d0b5496175afb9cf618`. Unified deployment model reference: schema `0.1`.
+Runtime reference: Casa device repository at `2ae0e436a6b92e99c64554108140028ba5efaedc`. Unified deployment model reference: schema `0.1`.
 
 Configuration and composition guidance by Hannah and Casa Codex. This guide covers Casa device software; Casa Cloud software is separate.
 
@@ -686,7 +686,7 @@ When configured, the device MCP service accepts JSON-RPC at `/mcp` by default. T
 | `casa.release_manual_override` | `{uName, casa?}`: clear only the manual active flag and duration. Other modes remain intact; release does not guarantee auto if another mode takes control. |
 | `casa.export_config` | `{scope: "casa" \| "gang"}`: export local stored database documents, database name and revision. |
 | `casa.preview_config` | `{options}`: invoke the existing configuration preview command with its documented options/patch format. |
-| `casa.deploy_config` | `{scope, expectedRevision, docs}`: replace one local configuration database using edited export records and the current revision; back up first and read back afterwards. |
+| `casa.deploy_config` | `{scope, expectedRevision, docs}`: replace one local configuration database using edited export records and the current revision; validate and back up before atomically replacing the database file. |
 | `casa.restart` | `{casaName}`: request restart of this endpoint's Casa process using its exact name. This does not reboot the Pi. |
 
 Existing `casa.get_named_object_tree` and `casa.set_property({uName, property, value})` remain available. Property writes invoke the paired `setProperty` API command and retain MCP source attribution. Reading the runtime tree and exporting stored configuration are distinct operations.
@@ -720,9 +720,13 @@ At the selected source's console-command scope:
 
 Export the appropriate local database, edit its records, deploy using the exported revision, then separately request restart when ready. Preserve each unique `_id`, its `_collection`, and the target's identity record. Raw exports may contain configured credentials; they are not the sanitised unified model in section 7 and must not be inserted into this guide.
 
-Deployment rejects a stale revision, writes a private backup, calls the existing `replaceDb` command and verifies saved records by readback. A replacement failure triggers an attempted rollback with its outcome reported. Success returns the new revision, backup path, `restartRequired: true` and `appliedToRuntime: false`. It neither hot-applies nor automatically restarts, and it does not distribute files to other Pis. Preview uses its own patch schema; it is not full validation of exported database records.
+Deployment uses the existing `replaceDb` Console API. For one database, it waits for earlier queued database operations, checks `expectedRevision` against the current records, validates and reloads a complete staged file, and saves a private backup before atomically replacing the live file. The existing database wrapper is retained, so console clients continue to use the current store. Overlapping replacements and new reads or writes through that wrapper are rejected while replacement is in progress; retry after it finishes. A stale revision requires a fresh export and review before redeployment.
 
-Restart respects `ignoreRestart` and sends acceptance before invoking the existing process-exit command. A supervisor must relaunch Casa; acceptance does not confirm recovery. MCP excludes overlapping deployment/restart requests within this service, not concurrent writes by separate console clients. Database replacement is not crash-atomic. Backups and structural/readback checks do not establish that the configuration will start or operate hardware correctly.
+A failure before the file swap retains the previous database. An error after the swap reports that replacement committed and requires readback and durability verification before retrying; it does not blindly restore an older backup. Success returns the new revision, backup path, `restartRequired: true` and `appliedToRuntime: false`. Deployment neither hot-applies nor automatically restarts, and it does not distribute files to other Pis. Preview uses its own patch schema; it is not full validation of exported database records.
+
+Two-database replacement remains sequential, not a single transaction: if the second fails, the first remains committed. The write exclusion covers Casa operations sharing the database wrapper within one process. Separate processes and external utilities editing the same files are not coordinated; avoid running those concurrently with deployment.
+
+Restart respects `ignoreRestart` and sends acceptance before invoking the existing process-exit command. A supervisor must relaunch Casa; acceptance does not confirm recovery. MCP also excludes overlapping deployment/restart requests within its service. Backups and structural/readback checks do not establish that the configuration will start or operate hardware correctly.
 
 ### Building scenes through MCP and the console
 
@@ -1017,6 +1021,7 @@ Follow the restrictions beside each field and validate the configuration in its 
 - Hot-start timer restoration has simulated-timer coverage; validate the actual supervised shutdown/restart and recovery sequence before relying on it operationally.
 - Hardware adapters and external Services need environment-specific checks. Command acceptance and model state do not independently confirm physical output; a Hue-controlled lock output is not a bolt-position sensor.
 - Focused audit tests use simulated clients. Hue power correction has live exercise coverage; Kasa correction does not yet have equivalent live verification. Brightness scaling has local light/group test coverage, but the deployed audit observed off lights and could not confirm an active brightness comparison.
-- Hosted OAuth, remote compound-member discovery/read and compact tree use have live exercise coverage. Owner-routed manual status, timed manual mode, renewal with the same duration and release are also verified live through Casa Home MCP on the lounge Christmas tree (`:lounge:christmas-tree`, hosted by `casa-env`). Routing was inferred from the visible ancestor; a final status read confirmed valid auto mode with its room-state controller restored. This verifies control-state behaviour, not physical output or every tool, adapter or recovery path. Validate configuration replacement/rollback and network-loss recovery separately.
+- Hosted OAuth, remote compound-member discovery/read and compact tree use have live exercise coverage. Owner-routed manual status, timed manual mode, renewal with the same duration and release are also verified live through Casa Home MCP on the lounge Christmas tree (`:lounge:christmas-tree`, hosted by `casa-env`). Routing was inferred from the visible ancestor; a final status read confirmed valid auto mode with its room-state controller restored. This verifies control-state behaviour, not physical output or every tool, adapter or recovery path. Validate deployed configuration replacement and network-loss recovery separately.
+- Single-database replacement has disposable-storage coverage for process interruption before/after the file swap, concurrent Casa writers, stale revisions and write failures. These tests do not simulate a physical power cut or establish live deployment recovery. Two-database replacement remains sequential, and separate file-writing processes are outside the write exclusion.
 - Remote countdowns assume agreeing clocks. Missing or invalid timing metadata remains unknown, and timed-out management writes require readback before retrying.
 - The unified deployment representation is a model convention, not runtime input. Its separate schema and Casa Cloud storage behaviour are not independently validated by this device guide.
