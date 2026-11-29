@@ -1,18 +1,10 @@
 # Casa Configuration Authoring Guide — v0.3
 
-Runtime reference: Casa device repository at `4f5002320a3838c4e7325d2a96ef75ec75539598`. Unified deployment model reference: schema `0.1`.
+Runtime reference: Casa device repository at `04d3cbb56da7a029b6fa1798515b36d06d159d31`. Unified deployment model reference: schema `0.1`.
 
-The v0.2 device review is by **Casa Codex**. This revision adds composition guidance and the Thing catalogue by **Hannah**, 25 November 2026.
+Configuration and composition guidance by Hannah and Casa Codex. This guide covers Casa device software; Casa Cloud software is separate.
 
-Repository edition updated by Casa Codex on 26 November 2026 from Hannah’s [v0.3 Drive guide](https://drive.google.com/file/d/1cSkNKQ-7aVjjxeGhPNJ04sRiQf_M9_69/view). This copy incorporates the later generic scene and manual-control interface changes. The Drive document is not modified by this repository update.
-
-This revision builds on [Casa Codex’s v0.2 review draft](https://drive.google.com/file/d/1-gra6rUCZ9B7LEzeyNoB96e1qWWVZLrc/view). Use the device revision above when evaluating runtime behaviour and adapter availability.
-
-**Evidence labels:** “implemented” describes inspected source; “verified” describes an executed check listed in section 9; “model convention” describes the separate management/export format. Hardware adapters are inventoried, not certified against attached devices. Fields without a documented default below must be supplied or checked against the named adapter; absence is not a promise of validation.
-
-Device-fix update by **Casa Codex (device software only)**, 25 November 2026: incorporates fixes 1–5 committed and pushed in `5388f0c`, fixes 6–10 in `e9ba6e9`, fixes 11–12 in `c296910`, and the zero-duration timeout action change in `a7aec20`. Hannah’s v0.3 composition guidance and Thing catalogue are retained. The subsequent device MCP and manual console-command update is committed and pushed in `eb4d2a5` (25 November 2026). Casa Codex remains responsible for device software only; Casa Cloud Codex covers cloud software.
-
-Scene update by **Casa Codex (device software only)**, 25 November 2026: scene/counting fixes are committed and pushed in `c1b93c5`; the building scene MCP tools, paired APIs and console commands are committed and pushed in `61852e2`.
+**Scope:** hardware adapters are inventoried, not certified against every attached device. Fields without a documented default must be checked against the named adapter. “Model convention” denotes the separate management/export representation.
 
 ## Start here
 
@@ -316,6 +308,8 @@ For a plain property, omit `type` or use `"type": "property"`. Declare `name`, `
 
 A plain event goes in `events` with a `name` and optional source and propagation settings. Add a named event before a state machine raises or listens for it. Specialised events are implemented under `src/events/`, including `scheduleevent`, `confirmevent`, `pushoverevent`, `serviceevent`, `smeeevent` and `whrelayevent`. `servicenodeevent` is part of the service mirror framework.
 
+Peer mirrors carry the owner's validity on existing property notifications and snapshots, including unchanged-value notifications. A successful write alone does not make a property valid. Standalone validity changes are not separately broadcast; the mirror updates on the next existing notification or snapshot. Both endpoints must support this metadata.
+
 ### Property types in this revision
 
 Start with `property`, `stateproperty`, `combinestateproperty` and `serviceproperty`. The specialised modules below are available in the device tree. Read the matching constructor and a deployed example before using one in a new config, especially for defaults, timing units, supported payloads and runtime dependencies.
@@ -330,7 +324,7 @@ Start with `property`, `stateproperty`, `combinestateproperty` and `serviceprope
 | `andproperty`, `orproperty`, `xorproperty`, `invertproperty` | Compute Boolean results; `invertproperty` also negates numbers. Review source validity. The pinned XOR implementation checks whether at least one but not all inputs are true, so use two-input XOR or test the intended multi-input rule. |
 | `topproperty`, `topvalidproperty` | Choose among sources. The former selects the first valid source in configured order using the full listener key. The latter prefers the valid listener with the smallest numeric source priority. |
 | `evalproperty` | Computes an output from inputs with its configured `expression`. Use expressions from trusted, reviewed configuration. |
-| `confirmproperty`, `counterproperty` | Confirm repeated inputs within a configured window, or count received updates. `confirmproperty` now consistently uses its confirmation buffer. Review reset, polarity and uniqueness behaviour for the intended case. |
+| `confirmproperty`, `counterproperty` | Confirm repeated inputs within a configured window, or count received updates. Review reset, polarity and uniqueness behaviour for the intended case. |
 | `debounceproperty`, `delayproperty`, `latchproperty` | Filter short input changes, delay propagation, or hold a Boolean output for a minimum period. |
 | `edgeproperty`, `eventproperty` | Map leading or trailing changes to configured output values, or raise an event from a value or `eventMap`. |
 | `lineartransformproperty`, `quantiseproperty` | Scale a value between ranges, or map a numeric input to labelled bands. |
@@ -450,7 +444,7 @@ A `stateproperty` is a state machine whose current state name is itself a proper
 3. Use `action` or `actions` for the state entry output. An action can set a property to `value`, use `fromProperty` or a source to compute its input, or raise a declared event. The runtime also supports `apply` with `$value` and `$stateDuration` and Thing-specific `handler` methods. Verify each method and expression against trusted source. By default, buffered duplicate actions within a transition are deduplicated by target name.
 4. Use source or action `guards` to express a condition. Property guards are live-watched by default. Set `active: false` when the condition should only be evaluated as part of the enclosing action or source. Use explicit Boolean flags and avoid a transition loop when a property already matches on entry.
 5. Use `timeout: { "duration": 30, "nextState": "inactive" }` for a timed return, with duration in seconds. The runtime also supports a property or source duration and inherited remaining time. A state can use a schedule or a counter where that represents the intent. With a scheduled transition, the named event is raised before guards determine whether to transition.
-6. Verify startup, competing control, release, missing inputs and any timeout. State-entry guards, dynamic source removal, timeout/counter action copying and restored timeout actions have been corrected. Check the remaining timing and action-path limitations in section 9 before introducing advanced behaviour.
+6. Verify startup, competing control, release, missing inputs and any timeout. Check the remaining timing and action-path limitations in section 9 before introducing advanced behaviour.
 
 ### Which kind of priority?
 
@@ -510,7 +504,7 @@ Guards accept `property`, expected `value` (default true for source/action prope
 | `{event, value?}` | Raise a local named event, subject to action control; declare it in `events`. |
 | `{handler}` | A state-entry action calls the Thing method with `currentState` if `takeControl()` permits. This is distinct from a source handler. |
 | `guard`/`guards` | Filter entry actions; active property guards permit later re-evaluation. |
-| `delay` | Delays an action by the specified number of seconds. The callback uses its own queued action index; leaving the state cancels pending delayed actions. Handler dispatch and multiple queued actions are covered by the focused check. |
+| `delay` | Delays an action by the specified number of seconds. The callback uses its own queued action index; leaving the state cancels pending delayed actions. |
 
 Use handlers only where the Thing class implements them. `State.launchActionHandlers()` runs on state entry; source/counter/timeout action lists go directly through `alignActions()` and should use property/event actions. Do not promise handler execution or guard/delay processing uniformly in all these containers. The top-level action processing paths are not a single recursive action interpreter.
 
@@ -540,7 +534,7 @@ This differs from same-address source-instance arbitration across Casas. `Source
 | Cron schedules | Use the bundled node-schedule/cron-parser syntax and runtime timezone; do not assume an independent per-rule timezone option. Scheduleproperty infers an initial value from history; inspect startup separately from future triggers. |
 | Ramps | Property/tester/schedule ramp configs use `endValue`, `duration` seconds, and `step` or `interval` seconds; optional `startValue`, `floorOutput` default true, `ramps` sequence, `iterations` default 1, `loop` default false. Requires rampservice. Custom `rampFunction` depends on the owner callback. Normal direct updates cancel a current ramp. |
 | Cold start | Initial values are published through normal propagation; combined properties wait for non-cold sources if no initial value was given. Cold input is excluded from ordinary counterproperty event increments and tester verification; `countPositives: true` includes startup values in its current-source recount. |
-| Hot start | Imported state/timers follow separate restoration paths; restoration is not equivalent to constructing the cold initial state. Current and previous regex definition references restore through the name-indexed `states` collection; the concrete property value restores separately. The earlier regex-lookup warning was incorrect. The restored timeout payload now uses `actions`, matching the callback. Each restored delayed action uses its own queue index. An absent saved state timer is not restarted; a saved remaining duration of zero is still scheduled. Verification boundaries are listed in section 9. |
+| Hot start | Imported state/timers follow separate restoration paths; restoration is not equivalent to constructing the cold initial state. Current and previous regex definition references restore through the name-indexed `states` collection; the concrete property value restores separately. Restored timeouts process their actions before transitioning. Each restored delayed action uses its own queue index. An absent saved state timer is not restarted; a saved remaining duration of zero is still scheduled. Verification boundaries are listed in section 9. |
 
 ### Built-in MODE, scenes and custom overrides
 
@@ -678,7 +672,7 @@ Expected behaviour to confirm in the harness:
 | Raise `movie-end` while the room is still occupied and dark | On | Normal lighting |
 | Mark the room empty | Off | Normal lighting |
 
-### Device MCP tools and manual console commands — commit eb4d2a5
+### Device MCP tools and manual console commands
 
 When configured, the device MCP service accepts JSON-RPC at `/mcp` by default. These commands use the existing Console API framework: the real Casa, gang or source is paired with its API object, and MCP invokes the corresponding command. Existing MCP authentication applies. This is a device interface, not a Casa Cloud implementation.
 
@@ -693,7 +687,7 @@ When configured, the device MCP service accepts JSON-RPC at `/mcp` by default. T
 | `casa.deploy_config` | `{scope, expectedRevision, docs}`: replace one local configuration database using edited export records and the current revision; back up first and read back afterwards. |
 | `casa.restart` | `{casaName}`: request restart of this endpoint's Casa process using its exact name. This does not reboot the Pi. |
 
-Existing `casa.get_named_object_tree` and `casa.set_property({uName, property, value})` remain available. Property writes now invoke the paired `setProperty` API command and retain MCP source attribution. Reading the runtime tree and exporting stored configuration are distinct operations.
+Existing `casa.get_named_object_tree` and `casa.set_property({uName, property, value})` remain available. Property writes invoke the paired `setProperty` API command and retain MCP source attribution. Reading the runtime tree and exporting stored configuration are distinct operations.
 
 #### Explain control in human terms
 
@@ -702,6 +696,8 @@ Control status returns identity/display name, `observedAt`, `mode`, `modeValid`,
 `returnToAuto.status` is `already_auto`, `expected`, `not_scheduled` or `unknown`. A timed mode with published MODE-RESTING-STATE equal to auto supplies `expectedAt`: manual expiry followed by settling, provided another mode or override does not intervene. Suitable wording is “The room is in manual mode; automatic control is expected to resume in about two minutes.” Unknown timing must remain unknown. Local and peer sources use MODE-EXPIRES-AT and MODE-RESTING-STATE through generic property reads. Missing or invalid/cold state or expiry metadata yields unknown timing.
 
 The three MCP manual-write tools require valid MODE and manual duration/active properties and return `{ok: true, completed, controlStatus}` in text and structured content. Local sources and PeerSource mirrors use shared `SourceBaseConsoleApi` commands through generic property reads/writes. Renewal writes the duration with `forceUpdate: true`, including equal durations, without accessing the owner's state machine. Concrete type and locality do not gate these commands. They observe mode processing for up to one second; `completed: false` means completion could not be observed. Peer mirrors receive the owner’s expiry timestamp, enabling remote renewal completion checks. Older owners without expiry metadata still yield unknown timing and cannot confirm renewal completion. Do not automatically repeat renewal because of that observation limit. Acceptance and observed mode do not confirm physical outputs.
+
+Mode properties publish read-only `<NAME>-EXPIRES-AT` (UTC epoch milliseconds) and `<NAME>-RESTING-STATE`, following the mode's propagation settings. An expiry of -1 means no active mode timer. Renewal publishes the new deadline; release/expiry clear it; settling timers are excluded. Hot start republishes the restored deadline. Read these generic properties for local and peer timing, rather than inspecting owner timers.
 
 #### Manual console commands
 
@@ -721,9 +717,9 @@ Export the appropriate local database, edit its records, deploy using the export
 
 Deployment rejects a stale revision, writes a private backup, calls the existing `replaceDb` command and verifies saved records by readback. A replacement failure triggers an attempted rollback with its outcome reported. Success returns the new revision, backup path, `restartRequired: true` and `appliedToRuntime: false`. It neither hot-applies nor automatically restarts, and it does not distribute files to other Pis. Preview uses its own patch schema; it is not full validation of exported database records.
 
-Restart respects `ignoreRestart` and sends acceptance before invoking the existing process-exit command. A supervisor must relaunch Casa; acceptance does not confirm recovery. MCP excludes overlapping deployment/restart requests within this service, not concurrent writes by separate console clients. Database replacement is not crash-atomic. Backups and structural/readback checks do not establish that the configuration will start or operate hardware correctly. Building scene tools were subsequently added in `61852e2`, as described below.
+Restart respects `ignoreRestart` and sends acceptance before invoking the existing process-exit command. A supervisor must relaunch Casa; acceptance does not confirm recovery. MCP excludes overlapping deployment/restart requests within this service, not concurrent writes by separate console clients. Database replacement is not crash-atomic. Backups and structural/readback checks do not establish that the configuration will start or operate hardware correctly.
 
-### Building scenes through MCP and the console — commit 61852e2
+### Building scenes through MCP and the console
 
 Casa owns the scene state. HomeKit can invoke a single Boolean scene selector instead of issuing an unrelated batch of device-property writes. Building `SCENE` is a `modeproperty`; room `BUILDING-SCENE` state properties follow it and can define different outputs for each room. Scene state machines have their own states and control priorities: selecting a scene does **not** require manual mode. Configure a HomeKit scene-selector accessory with `invokeManualMode: false` when it should not independently request manual control.
 
@@ -743,6 +739,28 @@ Set and release leave building and room manual overrides unchanged. Selecting an
 `sceneStatus` contains `state`, `selectedScene`, `valid`, `settling`, `observedAt`, `timingAuthority`, `expiry` and `rooms`. Expiry is `timed` with live `remainingSeconds` and UTC `endsAt`, `indefinite`, `inactive` or `unknown`. It does not confuse the settling timer with a scene's expiry or infer authoritative timing from a peer copy.
 
 The observed rooms include each room's scene, MODE, controller identity/state and `sceneHasControl`. For a local valid room scene property, that flag compares the actual controller with BUILDING-SCENE; unknown/peer control is null. This supports “Movie is selected for the building; the lounge is in manual mode.” The list is derived from visible runtime objects referencing the building, not a guarantee that all remote rooms are reachable or following the scene.
+
+### Discovering and controlling objects across Casas
+
+Use `casa.discover_objects` to discover objects across the gateway and its known peer Casas in one parallel request. Results are grouped by hosting Casa in `casas`; each entry contains `objects` or an `error`. `complete: false` means at least one host failed or timed out. Optional `timeoutSeconds` is 1–30 seconds, default 5. Late replies do not revise the returned result.
+
+Discovery includes local compound members without adding PeerSources or subscriptions. Records contain `uName`, `parent`, `name`, `displayName`, `type`, `local` and `active`, without property values or configuration. Bowed instances are inactive. The matching Casa console command is `discoverObjects`.
+
+Use the returned Casa name and object address with `casa.describe_thing({casa, uName})` for children/configuration, `casa.describe_source_state({casa, uName})` for current values/validity, or `casa.set_property({casa, uName, property, value})` for writes. Without `casa`, routing uses visible object ownership or the nearest visible ancestor. Supply the host explicitly when that cannot identify the intended owner. Descriptions may include private configuration.
+
+Local requests use the paired Console API; remote requests use the hosting Casa's Console API over the existing peer Socket.IO connection. Both endpoints need compatible handlers. Management requests time out after 30 seconds and are not automatically replayed after reconnect. A timed-out write has an unknown outcome: read back before retrying.
+
+Building scene tools also accept explicit `casa` routing; without it they use the generic mirrored-property interface. Manual command dispatch can route to the owner, but manual status observation still requires a visible local object or mirror. Configuration deployment/restart remain local to the endpoint; discovery does not extend their scope.
+
+### Choosing a tree view
+
+`casa.get_named_object_tree` returns the tree once in `structuredContent`, with a short text summary. Read the structured result, not JSON parsed from the text. Omitted `uName` or `uName: ":"` requests the root; a named address scopes the query.
+
+Use `view: "compact"` for everyday inspection. It retains Things, peer sources, properties, events and grouping nodes, including visible local compound members. It excludes source listeners, state nodes, services, databases, users and their subtrees. Nodes retain identity, type, display name and exported value/valueType/writable/valid/cold fields. Configuration and controller bookkeeping are omitted; nested current values are preserved.
+
+Omitting `view`, or specifying `view: "full"`, returns the full export for configuration inspection and debugging. Requesting an excluded root in compact view returns an error directing the caller to full view. Neither view is paginated or byte-bounded; large property values can still produce large responses. Scope the query where possible. A tree query does not fetch remote local-only members absent from the gateway; use object discovery and owner-side reads for those.
+
+HO's Service capability mapping must include the optional `view` argument to request compact results. This does not require an OAuth reconnection. Full exports and some property values can contain sensitive information; do not treat either view as a general redaction boundary.
 
 ## 5. Connect Things to Services
 
@@ -773,30 +791,46 @@ Cross-gang interest is an exact `{gang, uName, property}` or `{gang, uName, even
 Sources: `src/service.js`, `src/servicenode.js`, `src/properties/serviceproperty.js`, `src/events/serviceevent.js`, `src/peergang.js`, `src/peergangcasa.js`, `src/casa.js::casaUp`.
 
 
-### Cloudflare tunnel and hosted Casa Home OAuth — 26 November 2026
+### Service audits and power correction
 
-Device implementation reference: [57f670e908020c994ac4b5b5c17193ecd80f3c2f](https://github.com/ricol99/casa/commit/57f670e908020c994ac4b5b5c17193ecd80f3c2f), committed and pushed. The [service reference](https://github.com/ricol99/casa/blob/57f670e908020c994ac4b5b5c17193ecd80f3c2f/src/docs/cloudflare-tunnel-service.md) and [implementation](https://github.com/ricol99/casa/blob/57f670e908020c994ac4b5b5c17193ecd80f3c2f/src/services/cloudflaretunnelservice.js) describe the configuration contract. This is device-runtime connectivity, not the separate Casa Cloud software.
+Services can compare Casa's model with fresh device readings. `AUDIT-ENABLED` and `AUDIT-CORRECTION-ENABLED` are writable Boolean properties, configurable with `initialValue` and private propagation. The framework defaults are audit enabled and correction disabled; `auditEnabled` and `auditCorrectPower` also supply their initial values. Runtime property changes do not rewrite configuration, and imported/restored values can override initial values.
 
-**Tunnel configuration and ownership.** The optional `cloudflaretunnelservice` uses the installed cloudflared executable through the pinned npm wrapper `cloudflared@0.7.3`. Methods and callbacks remain on the prototype. `binaryPath` selects the executable; the operator supplies parameters rather than configuration-file paths. A remotely managed tunnel uses `token`. An existing locally managed tunnel instead uses `credentials` (AccountTag, TunnelID, TunnelSecret) and ordered `ingress` rules with a final catch-all; these modes are mutually exclusive. Preserve necessary originRequest settings. Casa generates a private temporary configuration (0700 directory, 0600 file), removes it on normal cleanup, starts/stops the connector with Casa, and retries after exit. Defaults are enabled=true, restartDelay=10000 ms and stopTimeout=5000 ms. Abrupt power loss/SIGKILL can leave the private temporary file. Credentials remain sensitive in the source configuration and backups; general exports are not a redaction boundary. No deployed configuration or credential values are reproduced here.
+| Property | Effect |
+| --- | --- |
+| `AUDIT-ENABLED` | False cancels scheduling and invalidates an active audit. Re-enabling after startup schedules a fresh pass after `queueQuant`. |
+| `AUDIT-CORRECTION-ENABLED` | True permits supported power corrections. Changing it invalidates pending comparisons/corrections. False leaves read-only auditing active; already-sent commands cannot be recalled. |
 
-**Deployment evidence.** Richard deployed the service and restarted Casa on pi-garden. The npm wrapper was installed in ~/dev/casa/src with its download script disabled, using the working installed executable. The former independent cloudflared service on pi-wifi was stopped and disabled at boot at Richard's request. No Pi was rebooted. The existing locally managed tunnel was retained; Casa's origin is http://localhost:8047 and its public MCP endpoint is https://casa.collin.me.uk/mcp. The running connector and public OAuth discovery were checked; unauthenticated MCP requests correctly returned 401. An already running Casa process needed Richard's restart after dependency installation before the tunnel came up.
+At the service console, use `set AUDIT-ENABLED false` or `set AUDIT-CORRECTION-ENABLED true`; MCP can use the generic property-write tool with the service address and Boolean value. Site configurations may set both initial values to true; this is a site choice, not the framework default. Check the running properties before assuming correction is enabled.
 
-**Hosted OAuth setup now working.** [Casa Home](https://chatgpt.com/plugins/plugin_asdk_app_6b083772da00819195e1fa40d950e8f5) is the working hosted plugin, version 1.0.0 at creation. In the signed-in ChatGPT website, Plugins → Add → Add custom MCP server opened the hosted URL/OAuth form. It was configured with the public endpoint above, OAuth, User-Defined OAuth Client and token-endpoint authentication method `none`, using Richard's existing Auth0 public client with PKCE and no client secret. OAuth discovery supplied the Auth0 authorize/token endpoints. Selected default scopes were openid, profile, email and offline_access.
+The first audit is scheduled after `queueQuant` once the service is ready. `auditInterval` defaults to 1800000 ms (30 minutes), measured after the previous pass finishes. `auditReadTimeout` defaults to 10000 ms per device including queue delay. Overlapping audits are rejected. Restart starts a fresh schedule; audit timers are not restored from hot-start snapshots.
 
-The exact hosted callback displayed by this setup is:
+Kasa plugs support fresh power reads. Hue supports individual lights and groups; groups obtain current membership and read each light with `queueQuant` spacing. The group's last requested action is not evidence of current output. Off lights' retained brightness/colour settings are not compared as displayed output. Hue brightness maps percentages using `Math.floor(percent * 254 / 100)`; saturation uses 255. Thus brightness 100% compares with 254, while saturation 100% compares with 255.
+
+Reports are available as `service.lastAudit` and through the audit callback. Detailed reports use `console.log`, so they are excluded at the normal info logging level. Entries identify service/device/property and group member where applicable, with `modelValue`, device-unit `reportedValue`/`comparisonValue`, and `matched`, `different` or `unverified` status. Invalid/cold values, missing or unreachable readings, timeouts and model changes during a read remain unverified. An audit is an observation over time, not an atomic snapshot. Unsupported Services report no supported mapped devices.
+
+Correction supports Kasa power and Hue individual/group power only. It never corrects brightness or colour, aligns the model to the device, or changes manual/scene state. A group correction sends one power command and verifies every member against fresh membership/readings. Conflicting overlapping group intentions are a configuration error; no overlap arbitration is provided.
+
+Queued corrections recheck the model before dispatch; stale work is discarded. Model changes during an in-flight write/readback produce a superseded result rather than verification. Correction outcomes are `verified`, `different`, `superseded` or `unverified`; the original differences remain in the report. Timeout means unknown outcome, not confirmed failure. There is no immediate retry; a subsequent audit can reassess drift.
+
+Normal control remains asynchronous. `waitForCompletion` defaults to false, allowing interval-paced parallel calls. Set it true only where the adapter needs completion gating: the next dispatch then waits for the callback and minimum queue interval. Accurate callbacks are required; a missing callback leaves the queue waiting, even after an audit timeout. Correction does not require this option. Independent device requests may execute out of order, and submitted commands cannot be recalled.
+
+### Cloudflare tunnel and hosted Casa Home OAuth
+
+The optional `cloudflaretunnelservice` runs the installed cloudflared executable through `cloudflared@0.7.3`; `binaryPath` selects the executable. Supply parameters rather than configuration-file paths. Use either a remotely managed tunnel's `token`, or locally managed `credentials` (AccountTag, TunnelID, TunnelSecret) plus ordered `ingress` rules ending with a catch-all. Preserve required `originRequest` settings. These modes are mutually exclusive.
+
+Casa generates a private temporary configuration (0700 directory, 0600 file), starts/stops the connector with Casa, retries after exit and removes the file on normal cleanup. Defaults are `enabled: true`, `restartDelay: 10000` ms and `stopTimeout: 5000` ms. Abrupt termination can leave the temporary file. Credentials in source configuration and backups remain sensitive; general exports are not redacted. Install the wrapper and executable before starting Casa, and avoid a competing independently managed connector when Casa owns the lifecycle.
+
+The hosted [Casa Home plugin](https://chatgpt.com/plugins/plugin_asdk_app_6b083772da00819195e1fa40d950e8f5) connects to `https://casa.collin.me.uk/mcp`; the tunnel's local origin is `http://localhost:8047`. Its OAuth configuration uses a user-defined Auth0 public client, PKCE, token-endpoint authentication method `none`, and no client secret. Discovery supplies the authorize/token endpoints; the selected scopes are `openid`, `profile`, `email` and `offline_access`.
+
+Register the callback displayed by the hosted connection in Auth0's Allowed Callback URLs. For this Casa Home connection it is:
 
 ```text
 https://chatgpt.com/connector/oauth/bUwIGLgSzjsZ
 ```
 
-Richard added that URL to the existing Auth0 application's Allowed Callback URLs, then completed sign-in through Casa Home's Connect control. Use the actual callback shown for any future connection rather than assuming all plugins share this one. The public MCP URL is the resource endpoint, not the OAuth callback. Cloudflare transports requests; Auth0 issues tokens and Casa validates them. This does not use Cloudflare Managed OAuth or establish a Cloudflare Access policy.
+A future connection may display a different callback. The MCP URL is the resource endpoint, not the callback; a desktop client's loopback callback is not interchangeable with the hosted callback. Connect and sign in through Casa Home. No additional local Casa MCP entry is needed. Cloudflare transports requests, Auth0 issues tokens, and Casa validates them; this does not configure Cloudflare Access or Cloudflare Managed OAuth. Unauthenticated MCP requests should return 401.
 
-The earlier uploaded skill/package did not expose a hosted Connect control and was deleted by Richard. Its settings and the separate local `codex mcp add` attempt are not the working hosted setup. The local command configured a desktop OAuth client with a loopback callback; that callback must not be substituted for the hosted callback above. The local `casa` MCP entry added during troubleshooting was removed at Richard's request on 26 November 2026 using `codex mcp remove casa`. Verification with `codex mcp get casa` reported that no MCP server named `casa` was found. The working hosted Casa Home plugin was left unchanged, and all 14 Casa Home tools remained available in the chat.
-
-**Executed end-to-end verification.** After sign-in, all 14 tools became available to this chat (six read tools and eight write tools). A real `casa.get_named_object_tree` request succeeded and returned gang-collin from casa-garden. At Richard's explicit request, `casa.set_mode_manual` on the garden room reported valid manual mode with an indefinite override; `casa.set_property` accepted downlighter brightness 50 and power true. `casa.release_manual_override` then reported valid auto mode, inactive manual override and room controller state users-present-day at 13:49:38 UTC on 26 November. Richard confirmed that it worked. These observations establish hosted OAuth and the tunnel-to-device control path for this specific live exercise. The room was left in auto mode.
-
-**Verification limits.** The Node 16.9 wrapper/lifecycle tests used a test connector, including startup, shutdown and failed spawn; the live Pi was running Node 16.19.0. A fresh complete test-suite run was not performed for this documentation update. Live renewal/expiry, scene switching, configuration replacement/rollback, network-loss recovery and restart/shutdown recovery under the final deployed setup remain separate checks. The successful room exercise does not certify every adapter or tool. Tree responses can contain configuration and sensitive fields: prefer narrowly scoped status calls and do not reproduce raw exports in shared guides. Casa Codex remains responsible for device code only; Casa Cloud Codex reports on Casa Cloud software.
-
+See the [tunnel service reference](https://github.com/ricol99/casa/blob/04d3cbb56da7a029b6fa1798515b36d06d159d31/src/docs/cloudflare-tunnel-service.md) for configuration details. This guide covers device-runtime connectivity; Casa Cloud is separate.
 
 ## 6. Validate before using a config
 
@@ -917,7 +951,7 @@ Tester reference (`src/test/things/tester.js`): `targetUnderTest` defaults to th
 
 ## 7. Rebuild the unified deployment model
 
-**Model convention, not runtime configuration:** `preferredCasa`, `instances`, `hostCasa`, `definitionRef`, `$localConfig` and schema `0.1` belong to the supplied guide's unified deployment representation. They are not consumed as such by `createdb.js` or the runtime. The separate ChatGPT Library model was referenced by the baseline, but its complete schema was not available through the connected Drive folder in this review; schema compatibility beyond the guide's stated conventions remains unverified. Do not silently promote these conventions into a new authoritative schema.
+**Model convention, not runtime configuration:** `preferredCasa`, `instances`, `hostCasa`, `definitionRef`, `$localConfig` and schema `0.1` belong to the supplied guide's unified deployment representation. They are not consumed as such by `createdb.js` or the runtime. Compatibility with the separate ChatGPT Library schema beyond these stated conventions remains unverified. Do not silently promote these conventions into a new authoritative schema.
 
 Use the actual, authorised deployment config directory. Read JSON or JSON5 inputs for the target deployment and retain its own file list. Keep deployment inputs separate from test fixtures.
 
@@ -957,232 +991,23 @@ The example abbreviates the `config` and `children` from the full room definitio
 
 ## 8. Source of truth
 
-- [State machine guide](https://github.com/ricol99/casa/blob/61852e25ef89a99742236c19c75050d4973f21be/src/docs/state-machine-guide.md), [state implementation](https://github.com/ricol99/casa/blob/61852e25ef89a99742236c19c75050d4973f21be/src/state.js), and [source control](https://github.com/ricol99/casa/blob/61852e25ef89a99742236c19c75050d4973f21be/src/source.js)
-- [Thing composition and propagation](https://github.com/ricol99/casa/blob/61852e25ef89a99742236c19c75050d4973f21be/src/thing.js), [property types](https://github.com/ricol99/casa/tree/61852e25ef89a99742236c19c75050d4973f21be/src/properties), and [event types](https://github.com/ricol99/casa/tree/61852e25ef89a99742236c19c75050d4973f21be/src/events)
-- [Service framework](https://github.com/ricol99/casa/blob/61852e25ef89a99742236c19c75050d4973f21be/src/docs/service-framework.md) and [peer transport](https://github.com/ricol99/casa/blob/61852e25ef89a99742236c19c75050d4973f21be/src/docs/peer-gang-transport.md)
-- [Database builder](https://github.com/ricol99/casa/blob/61852e25ef89a99742236c19c75050d4973f21be/src/utils/createdb.js), [loader](https://github.com/ricol99/casa/blob/61852e25ef89a99742236c19c75050d4973f21be/src/loader.js) and [test harness authoring](https://github.com/ricol99/casa/blob/61852e25ef89a99742236c19c75050d4973f21be/src/docs/test-harness-authoring.md)
-- [Console/MCP contract](https://github.com/ricol99/casa/blob/61852e25ef89a99742236c19c75050d4973f21be/src/docs/console-api-contract.md), [MCP implementation](https://github.com/ricol99/casa/blob/61852e25ef89a99742236c19c75050d4973f21be/src/services/mcpservice.js), [source API](https://github.com/ricol99/casa/blob/61852e25ef89a99742236c19c75050d4973f21be/src/consoleapis/sourceconsoleapi.js) and [manual console commands](https://github.com/ricol99/casa/blob/61852e25ef89a99742236c19c75050d4973f21be/src/consolecmds/sourceconsolecmd.js)
-- [Building scene API](https://github.com/ricol99/casa/blob/61852e25ef89a99742236c19c75050d4973f21be/src/consoleapis/buildingconsoleapi.js), [building scene commands](https://github.com/ricol99/casa/blob/61852e25ef89a99742236c19c75050d4973f21be/src/consolecmds/buildingconsolecmd.js), and [mode implementation](https://github.com/ricol99/casa/blob/61852e25ef89a99742236c19c75050d4973f21be/src/properties/modeproperty.js)
+- [State machine guide](https://github.com/ricol99/casa/blob/04d3cbb56da7a029b6fa1798515b36d06d159d31/src/docs/state-machine-guide.md), [state implementation](https://github.com/ricol99/casa/blob/04d3cbb56da7a029b6fa1798515b36d06d159d31/src/state.js), and [source control](https://github.com/ricol99/casa/blob/04d3cbb56da7a029b6fa1798515b36d06d159d31/src/source.js)
+- [Thing composition and propagation](https://github.com/ricol99/casa/blob/04d3cbb56da7a029b6fa1798515b36d06d159d31/src/thing.js), [property types](https://github.com/ricol99/casa/tree/04d3cbb56da7a029b6fa1798515b36d06d159d31/src/properties), and [event types](https://github.com/ricol99/casa/tree/04d3cbb56da7a029b6fa1798515b36d06d159d31/src/events)
+- [Service framework](https://github.com/ricol99/casa/blob/04d3cbb56da7a029b6fa1798515b36d06d159d31/src/docs/service-framework.md) and [peer transport](https://github.com/ricol99/casa/blob/04d3cbb56da7a029b6fa1798515b36d06d159d31/src/docs/peer-gang-transport.md)
+- [Database builder](https://github.com/ricol99/casa/blob/04d3cbb56da7a029b6fa1798515b36d06d159d31/src/utils/createdb.js), [loader](https://github.com/ricol99/casa/blob/04d3cbb56da7a029b6fa1798515b36d06d159d31/src/loader.js) and [test harness authoring](https://github.com/ricol99/casa/blob/04d3cbb56da7a029b6fa1798515b36d06d159d31/src/docs/test-harness-authoring.md)
+- [Console/MCP contract](https://github.com/ricol99/casa/blob/04d3cbb56da7a029b6fa1798515b36d06d159d31/src/docs/console-api-contract.md), [MCP implementation](https://github.com/ricol99/casa/blob/04d3cbb56da7a029b6fa1798515b36d06d159d31/src/services/mcpservice.js), [source API](https://github.com/ricol99/casa/blob/04d3cbb56da7a029b6fa1798515b36d06d159d31/src/consoleapis/sourcebaseconsoleapi.js) and [manual console commands](https://github.com/ricol99/casa/blob/04d3cbb56da7a029b6fa1798515b36d06d159d31/src/consolecmds/sourcebaseconsolecmd.js)
+- [Building scene API](https://github.com/ricol99/casa/blob/04d3cbb56da7a029b6fa1798515b36d06d159d31/src/consoleapis/buildingconsoleapi.js), [building scene commands](https://github.com/ricol99/casa/blob/04d3cbb56da7a029b6fa1798515b36d06d159d31/src/consolecmds/buildingconsolecmd.js), and [mode implementation](https://github.com/ricol99/casa/blob/04d3cbb56da7a029b6fa1798515b36d06d159d31/src/properties/modeproperty.js)
 - [Unified deployment model](https://chatgpt.com/library?file_id=libfile_fde3_f-22955afa02ac8191add8a84e9ff63733_d255a173e45881918045ea94147b1941&account_id=personal)
 
 
-## 9. Verification, changes and remaining gaps
-
-The historical checks in the table below ran on device revision `78310eb6523782eaf5a28b967417584bc1bef1b5` on 25 November 2026 with Node `v16.0.0`; they have not all been rerun against the new runtime reference. Casa Codex ran the v0.2 scenarios and focused device checks. Hannah ran the two-room case in v0.3. Both revisions used synthetic examples.
-
-| Executed check | Result and boundary |
-| --- | --- |
-| Real DB builder, loader and tester: normal → scene → manual → release | PASS; six expected lamp transitions. |
-| Manual override timeout | PASS; on then off after the configured 30 seconds. |
-| Background occupancy change under scene/manual control | PASS. Six expected transitions, including resumed normal behaviour. |
-| Root building, peer rooms and local child lights | PASS. Four assertions. Both rooms received the synthetic building’s low-light update in one transaction. Each room’s movement changed the power of its own child light. |
-| Capture mode, introductory scenario | Completed; six captured values agree with the authored expectation. Capture alone is not a test assertion. |
-| Existing focused device checks | All 13 passed: `modeproperty_timeout`, `namedobject_phase2`, `loader_identity`, `gang_config`, `sourcelistener_valuetype`, `previewconfigengine`, `peergang`, `peergangcasa`, `peercasa_lifecycle`, `peercasa_command_protocol`, `peercasa_subscription_protocol`, `peer_protocol_helpers`, `peergang_architecture_guard` (each under `src/test/*_test.js`). |
-
-The isolated example suppresses HTTP listening and discovery startup inside its child process. These results cover local object construction, state transitions, timers, arbitration and propagation; they do not establish deployed LAN, hardware, service-provider or Casa Cloud behaviour. The accompanying `verification.txt` records the check summary; the runner prints fresh evidence paths when repeated.
-
-v0.3 adds the compounding decision table, the peer-room example and the complete Thing catalogue. The v0.2 review draft retains the detailed implementation evidence for its findings.
-
-Follow the remaining restrictions documented beside each field. The linked v0.2 review draft records historical findings; the resolved findings below supersede its corresponding warnings. Test any advanced field you adopt against the pinned runtime.
-
-The unified-model schema had not been independently validated during the v0.2 review. Hardware adapters and external Services need checks in their intended environment.
-
-### Five resolved device issues — commit 5388f0c
-
-1. **Delayed actions:** corrected the queued callback index in `src/state.js`. `state_delayed_actions_test.js` passes for delayed dispatch, multiple actions, handlers and cancellation on state exit.
-2. **Confirmation property/event:** corrected the buffer references in `src/properties/confirmproperty.js` and event dispatch in `src/events/confirmevent.js`. Focused in-memory checks passed for threshold, repeat-input reset and expired-entry exclusion. These were one-off checks, not added test files; immediate property-output reset on expiry was not included in that commit; it was subsequently added in fix 10 (`e9ba6e9`).
-3. **alwaysUpdate:** renamed only the internal Boolean in `src/property.js`; the configuration name and public method remain unchanged. One-off checks passed for absent, false and true flags and callable method preservation; a full repeated-output integration scenario was not run.
-4. **Top property:** uses the canonical listener key in `src/properties/topproperty.js`. `topproperty_test.js` passes for distinct members on one source, remote-gang identity, configured order, validity fallback and singular source configuration.
-5. **SPI ADC polling:** reads the requested interval from subscription arguments in `src/services/nodes/mcpspiadcchannel.js`. `mcpspiadc_interval_test.js` passes for milliseconds, the 10000 ms property default request, faster/slower subscribers and missing interval. The timer and hardware dependency were simulated; no physical ADC was tested.
-
-The three new focused test files above, plus existing `modeproperty_timeout_test.js` and `sourcelistener_valuetype_test.js`, passed before push. The subsequent fixes 6–10 are recorded below; the earlier warnings about those resolved paths no longer apply to this guide's runtime reference. This update does not validate Casa Cloud behaviour.
-
-
-### Hot-start review correction — 25 November 2026
-
-Casa Codex traced actual construction, export, import and hot start. Regex states are present both in `regExStates` and in the name-indexed `states` collection because `NamedObject.addChildNamedObject()` registers them. An isolated check restored current and previous regex definition references and concrete value `item-42`, with 3500 ms remaining. The earlier regex-restoration warning is withdrawn; no regex-lookup code change was needed.
-
-The separate timeout-action defect was confirmed: `hotStart()` supplied `action`, while `timeoutInternal()` reads `actions`. Casa Codex changed that field to `actions` in pushed commit `e9ba6e9`. `stateproperty_hotstart_test.js` passes for named and regex states, remaining duration, and actions executed before the timeout transition; existing mode-timeout checks also pass. This correction is included in this guide's pinned `61852e2` runtime. It is a focused check with simulated timers, not a full deployed restart test.
-
-
-### Fixes 6–10 — pushed commit e9ba6e9
-
-6. **State-entry guards:** use the guard's own destination, without looking up an unrelated source. `state_entry_guards_test.js` passed for optional/empty guards, matching and nonmatching values, no sources, unrelated sources, self-targets, absent destinations and first eligible match.
-7. **Dynamic source removal:** removes one matching source from the source list, event mapping and active-guard queue, and releases its main/active-guard listener references. Shared listeners remain until their last reference is released. `state_dynamic_sources_test.js` passed for middle mapping removal, sharing across states, final shutdown and repeated removal.
-8. **Timeout/counter action copying:** plural-action checks inspect the timeout or counter object, not the enclosing state. One-off constructor checks passed for absent, singular and plural actions with and without state entry actions; these checks were not added as a standalone test file.
-9. **Restored timeout actions:** corrected the callback payload to `actions`. `stateproperty_hotstart_test.js` passed for named and regex references, preserved concrete value, remaining timer duration, and actions before transition. The regex warning was a review error, not a runtime defect.
-10. **Confirmation expiry:** recalculates and publishes output changes when confirmations expire. `confirmproperty_expiry_test.js` passed for threshold crossing, no duplicate updates above/below threshold and repeated-input timer refresh.
-
-These focused checks and neighbouring guard, listener, delayed-action and mode-timeout checks passed during implementation. The complete device suite and all worked configurations were not rerun on this revision. Timer-based checks use simulated timers; no deployed restart, live hardware or cloud validation is implied. Earlier scenario results above remain attributed to their original revision.
-
-### Remaining limitations and verification boundaries
-
-- Zero-duration timeout actions use the ordinary timeout action path: control arbitration and buffering still apply, so processed actions do not necessarily produce separate physical updates.
-- Entry, source, counter and timeout actions follow different processing paths; handlers, guards and delays are not interpreted uniformly across all containers. Source-based action updates also bypass ordinary entry guard/delay processing.
-- Hot-start fixes 11–12 below have focused simulated-timer coverage. A full deployed shutdown/restart cycle has not been tested; the complete device suite and all worked configurations were not rerun at `c296910`.
-- Hardware adapters/external services need environment-specific validation. The separate unified deployment schema remains independently unverified, and Casa Cloud behaviour is outside Casa Codex's device-code scope.
-
-
-### Fixes 11–12 — pushed commit c296910
-
-Both previously suspected hot-start defects were reproduced in isolated traces, then corrected in `c2969104d9f803c6b6dc5c42bbf7770b39c59062`.
-
-11. **Restored delayed-action index:** `State.hotStart()` now passes the current queue index `i` to each callback instead of the final queue index. Before the fix, the first timer executed the last action and a later callback could throw after that entry was cleared. The regression check restores distinct actions with a cleared slot between them, verifies their individual remaining durations, and confirms each action executes correctly.
-12. **Inactive state timer restoration:** `StateProperty.hotStart()` now requires a restored timer value that is neither `null` nor `undefined`, as well as a current state with a timeout definition. A snapshot with no active timer remains inactive. A saved remaining duration of `0` remains valid and is scheduled, as is a positive duration. This differs from authoring a zero-duration timeout, which takes the synchronous immediate-transition path and, from `a7aec20`, processes timeout actions before that transition.
-
-The expanded `src/test/stateproperty_hotstart_test.js` passed for absent, zero and positive remaining state timers and distinct delayed-action indices. Existing `state_delayed_actions_test.js` and `modeproperty_timeout_test.js` also passed. These are focused checks using simulated timers, not physical hardware or deployed restart verification. All twelve agreed fixes are committed and pushed; this statement does not imply that every runtime path is defect-free.
-
-
-### Zero-duration timeout actions — pushed commit a7aec20
-
-At Richard's request, `StateProperty.setStateTimer()` now processes `timeout.actions` through `alignActions()`, using the state's priority, when the resolved duration is zero, before returning the immediate destination. Singular `timeout.action` continues to be normalised by the State constructor. The behaviour applies to fixed, property-based, source-based and inherited zero durations. A zero timeout with actions but no destination still processes those actions; a negative duration remains unscheduled and does not execute timeout actions.
-
-The focused `src/test/state_zero_timeout_test.js` passed for all four zero-duration forms and entry → timeout → destination action-processing order. It also checks actions without a destination and unchanged negative-duration behaviour. Existing `stateproperty_hotstart_test.js` and `modeproperty_timeout_test.js` passed. These checks validate processing order; arbitration and buffering can combine or suppress actual outputs. The immediate verification for `a7aec209027c2f081dba758461062a045f2d691d` was limited to those checks. Subsequent broader automated verification is recorded below; deployed restart and hardware remain unverified.
-
-### Subsequent automated checks and MCP update — 25 November 2026
-
-Before the MCP changes, Casa Codex ran all 38 standalone device test files at `a7aec20`; all passed, including the peer LAN check rerun with local socket access. Isolated loader/runtime suites also passed: property (17), stateproperty (35), housealarm (25), building (18), and guide scenarios (3). The housealarm fixture excluded the HomeKit accessory in a temporary copy, as Richard requested. Building dynamic subscription removal and re-addition were also exercised. These results do not include live hardware.
-
-For the code committed and pushed as [`eb4d2a5`](https://github.com/ricol99/casa/commit/eb4d2a561bdccbf208240f49209b8a1bc4b365c1), Casa Codex verified:
-
-- `mcp_control_status_test.js`: dispatch, live countdown, auto/indefinite/unknown modes and errors.
-- `mcp_manual_control_test.js`: paired API dispatch, asynchronous set/renew/release, unchanged-duration renewal and validation.
-- `mcp_management_test.js`: paired export/preview/replacement commands, stale revision rejection, private backup, simulated replacement failure/rollback and deferred restart dispatch. Database storage and restart were stand-ins; backup files were temporary real files.
-- `console_manual_commands_test.js`: console-to-API dispatch, numeric duration parsing, rejected arguments and help.
-- Existing `console_db_push_test.js`, `consoleapi_progress_integration_test.js`, `previewconfigengine_test.js` and `consoleapi_unregistered_test.js` passed.
-- An isolated real Casa runtime passed enter-manual (30 seconds), renew (60 seconds), renew again with the same duration, and release to auto through the paired Console API. HTTP listening and discovery were suppressed; no live outputs were exercised.
-
-The four new test files are committed. The one-off isolated runtime runner and log remain local evidence, not packaged reproducibility assets. The broader 38-test run belongs to the preceding revision; it was not repeated in full after the MCP additions. No live Pi configuration deployment, Pi reboot, supervised restart/recovery, attached-hardware validation or Casa Cloud validation was performed.
-
-
-### Scene/counting fixes — pushed commit c1b93c5
-
-Casa Codex reproduced and corrected the following in [`c1b93c56fa81464a502098456543aebdafd9b1d2`](https://github.com/ricol99/casa/commit/c1b93c56fa81464a502098456543aebdafd9b1d2):
-
-- Positive-source counting ignored initially true cold-start inputs, then could subtract to -1 when a button turned off. `countPositives: true` now recounts current source-listener values, including startup. Ordinary event counting still increments once per non-cold notification.
-- A resting mode's singular `source` or `action` could overwrite generated arrays during State construction. Normalisation now removes those singular fields from a copied resting configuration, preserving the generated entries and leaving caller configuration reusable.
-- Alternating scene buttons every 10 ms could leave both active and SCENE stuck in `invalid` after input stopped. Activations during settling/invalid now clear competing buttons, retaining the existing 100 ms settle timer and last-processed-activation behaviour.
-
-`counterproperty_positives_test.js` passed for startup, repeated notifications, overlapping buttons, handover and unchanged ordinary counting. `modeproperty_resting_config_test.js` passed singular, plural, both and neither forms through real State normalisation, repeated construction and nested-copy independence. Existing mode-timeout and MCP manual-control checks passed.
-
-The committed `scene_switching_runtime_test.js` runs a synthetic real building and two rooms with temporary databases. Selection A→B, simultaneous selections in both orders, rapid 10 ms switching ending in either scene, release, timeout and return to normal room outputs passed. An existing building manual override was preserved, including during rapid switching. These cases exercise the runtime without connected HomeKit or other hardware.
-
-### Scene MCP/API/console verification — pushed commit 61852e2
-
-At [`61852e25ef89a99742236c19c75050d4973f21be`](https://github.com/ricol99/casa/commit/61852e25ef89a99742236c19c75050d4973f21be), Casa Codex extended that runtime test to exercise all four MCP tools and all four console commands through the paired Building Console API. Checks passed for listing, status, selecting/releasing, unknown scenes, missing arguments, unsupported room targets, help and argument validation. Building manual mode remained unchanged. A separate room manual override was preserved and correctly reported as not controlled by the selected building scene.
-
-`building_scene_status_test.js` passed for live countdown, room ownership, indefinite/inactive/settling/unknown status, peer/cold write restrictions and MCP tool discovery. Existing MCP control-status, manual-control, management and manual-console-command tests also passed.
-
-This evidence covers isolated runtime behaviour and dispatch, not an end-to-end HomeKit session, live hardware, deployed HTTP/authentication or remote-Pi operation. HTTP listening and discovery were suppressed in the integration child; temporary synthetic configurations were used. The full device suite was not rerun for these two commits. Casa Codex's responsibility remains device software; no Casa Cloud validation is claimed.
-
-
-
-### Live connectivity evidence update — 26 November 2026
-
-The Cloudflare/Casa Home section above adds live Pi, hosted OAuth, tree-read and user-confirmed room-control evidence at device commit 57f670e. Earlier statements about no deployed HTTP/authentication or hardware verification describe their historical test runs; they are superseded only for the specific live exercise recorded above. All other historical test attribution and outstanding verification boundaries remain unchanged.
-
-
-### Generic control interface update — 26 November 2026
-
-Building scenes use the generic property interface on local and peer sources (`afea602`), with case-insensitive scene names (`198c1c0`). `1784c48` adds per-write boolean `forceUpdate: true` through Property, Thing, Source, PeerSource and Socket.IO, and fixes the Property gate that previously blocked configured `alwaysUpdate`. The force flag is removed from emitted notifications and does not alter persistent configuration. Write metadata is preserved without mutating caller data.
-
-The MCP changes committed in `33a0fe7` move manual commands to shared SourceBaseConsoleApi and console commands to SourceBaseConsoleCmd. Set leaves an existing manual override unchanged; release clears only manual duration/active properties; renewal forces a duration write. Existing local runtime helper methods remain for internal callers, but the MCP/console API no longer invokes them. Read-only control status uses mirrored expiry and resting-state properties for local and remote sources.
-
-Focused verification covers generic local/peer manual dispatch, validation and immediate write rejection, console command parsing, control status, management, and building scenes. The synthetic building/two-room runtime exercises MCP set, equal-duration renewal and release on local and PeerSource targets over a real loopback Socket.IO connection, and confirms the owner timer changes without changing room overrides. These tests do not contact deployed Pis or hardware. The packaged authoring examples and their latest results are recorded in `examples/configuration-authoring/verification.txt`; earlier test tables retain their historical dates and attribution.
-
-
-### Mirrored mode expiry — 26 November 2026
-
-Modeproperty generates `<NAME>-EXPIRES-AT` (number, UTC epoch milliseconds) and `<NAME>-RESTING-STATE` (string), e.g. MODE-EXPIRES-AT and MODE-RESTING-STATE. These read-only metadata properties follow the mode's propagation settings and ordinary peer mirroring. An expiry of -1 means no active mode timer. Entry and renewal publish the real timer deadline; release/expiry clear it, settling timers are excluded, and hot start republishes from the restored remaining duration. Control status needs no concrete property type, timer object or remote configuration. Remote countdowns assume clocks agree. Missing metadata on an older owner remains unknown.
-
-`modeproperty_expiry_test.js` covers publication, cancellation, indefinite and settling modes, and hot-start restoration. Control-status checks cover local/peer values and missing/invalid metadata. The Socket.IO runtime test sends writes to the owner and property notifications back to the mirror, verifies equal-duration renewal completion, and checks timestamp clearing after release and actual timeout. No deployed hardware was exercised.
-
-
-### Peer property validity — 26 November 2026
-
-Peer validity fix commit: [d6ce0fff96ecf577d584674280ae0908e294958d](https://github.com/ricol99/casa/commit/d6ce0fff96ecf577d584674280ae0908e294958d), “Propagate owner validity in existing peer property updates”.
-
-**Observed issue.** The hosted Casa Home readback showed Dumgoyne’s `richard-present` and `natalie-present` values as true but valid=false after successful writes. A direct read-only Socket.IO console request to pi-env confirmed that `:dumgoyne` was the active local building on casa-env (fromPeer=false, bowed=false), with both values true and valid=true. The invalid flags were stale on the peer mirror. This was a presence-property validity issue, distinct from the earlier Cinema command-dispatch error.
-
-**Narrow fix.** `Source.updateProperty()` adds the owning property’s current Boolean `valid` state to its existing outgoing property-change notification. `PeerSource.sourceHasChangedProperty()` applies that metadata before value equality can suppress the update. Both false→true and true→false validity can therefore be reflected when an existing notification arrives, even if the value is unchanged. Messages without a Boolean validity field preserve the peer’s current validity; successful writes do not automatically make properties valid.
-
-This is six production lines in Source and PeerSource. SourceBase, Property, SourceListener and PeerGangSource are unchanged by this commit. It introduces no validity event, no `validityOnly` notification, no additional notification emission and no new race-prone shared receiver path. An earlier broader uncommitted approach was reverted at Richard’s request and is not part of the pushed change.
-
-**Verification and boundary.** `src/test/peer_property_validity_test.js` passed for owner-supplied validity (rather than caller-supplied metadata), both validity transitions with an unchanged value and zero extra notifications, ordinary changed-value notification behaviour, and compatibility with messages lacking valid Boolean metadata. These are focused in-process checks; a full suite was not run for this commit. Subsequent user-confirmed live verification is recorded below. Standalone validity changes are not newly broadcast: synchronization occurs on the next existing property notification or peer snapshot. The owning and receiving Casas need the corresponding updated code for notification-based synchronization.
-
-**Live verification — 26 November 2026.** Richard subsequently tested the presence values and confirmed that Dumgoyne’s `richard-present` and `natalie-present` are both set and valid. This verifies the reported presence write/readback problem is resolved in live use. This is Richard’s live confirmation, not a new independent Casa Codex test or verification of the exact revision running on every Pi. False→true and true→false transitions at an unchanged value remain covered by the focused automated test rather than this user report.
-
-The source reference for this presence fix is `d6ce0fff96ecf577d584674280ae0908e294958d`. Earlier sections retain their historical test and deployment attribution; this live result supersedes the previous absence of post-fix presence verification only for the two properties above. This repository update preserves Hannah’s composition guidance and catalogue.
-
-
-### Peer Console API management routing — 26 November 2026
-
-MCP can inspect and write compound members without changing `local` or creating PeerSources. `casa.describe_thing` invokes the existing `describeThing` Console API command to discover children; `casa.describe_source_state` invokes `describeSourceState` to read current properties and validity. Both accept `uName` and an optional `casa` hosting-Casa name. `casa.set_property` also accepts `casa`. If omitted, command routing uses the object's existing Casa ownership, or the nearest visible ancestor's ownership for an unmirrored child. Supply `casa` explicitly when no visible ancestor identifies the host or the desired host differs. Child descriptions retain their object addresses and owner-Casa information. Descriptions can include configuration; they are management responses, not public discovery records.
-
-Local commands use the paired local Console API. Remote commands use `console-command-req` / `console-command-resp` on the existing peer Socket.IO connection, reusing request IDs, requestor matching, pending callbacks and the 30-second timeout. The destination uses a separate Console API session per request and its existing `executeCommand` dispatcher; completion closes that session without touching interactive console sessions. Command errors are serialized separately from results. No extra property mirroring, subscriptions, Internet listeners or SourceBase changes are introduced.
-
-Management requests are not automatically replayed after reconnect, because their effects may already have occurred. A timeout is an unknown outcome, not proof that a write failed; read back before retrying. Existing property-command replay is unchanged. Both endpoints need the new transport handlers; an older host will time out. The original console connection and wire protocol are unchanged.
-
-The four building scene tools also accept explicit `casa` routing. Without it they retain the existing generic mirrored-property path. Manual command dispatch uses the new host route where ownership identifies a peer, while manual status/settling observation still uses the existing local object or mirror. This change does not extend manual status to wholly unmirrored targets, redirect the existing filtered tree tool, or change the local scope of configuration deployment/restart tools. Use the new description tools for on-demand compound-member discovery and state inspection.
-
-`peer_console_management_test.js` exercises a real loopback Socket.IO connection, a child absent from the gateway tree, explicit and ancestor-derived routing, property writes, concurrent reads, an independent interactive console session, command errors, timeout, no replay and local dispatch. These are isolated tests, not deployment or physical-hardware verification.
-
-### Parallel management discovery — 26 November 2026
-
-`casa.discover_objects` provides one MCP call for discovery across the gateway and its known peer Casas. Each host runs the same `CasaConsoleApi.discoverObjects` command through the existing local/peer console route. Requests are dispatched in parallel. Results are grouped in `casas`, with each successful entry containing `casa` and `objects`; failures contain `casa` and `error`. Top-level `complete` is false if any host failed or timed out. Optional `timeoutSeconds` is 1–30 seconds, default 5. Late replies do not revise the returned result; peer request cleanup retains the existing transport timeout.
-
-The command reuses the configured local-tree filter and `NamedObject.iterate` over the active gang tree and local bowed root. It includes `local = true` compound members, excludes peer mirrors and transient/configuration-excluded nodes, and selects source records using the host's authoritative `sources` registry. Records contain `uName`, `parent`, `name`, `displayName`, `type`, `local` and `active`; there are no property values or configuration payloads. Bowed instances are marked inactive. Results remain grouped by Casa rather than merged; use the group's Casa name with the discovered address for subsequent description or control. The matching manual console command is `discoverObjects` on a Casa.
-
-This is on-demand management traffic: no new PeerSources, subscriptions, cached trees, or changed mirroring/export handshakes. Older hosts may report unsupported commands or time out. `mcp_discovery_test.js` verifies real loopback console transport, parallel dispatch, nested local compound discovery, bowed records, exclusion of mirrors/property payloads, partial errors/deadlines, late replies, console command dispatch, and console-only socket traffic with unchanged PeerSource registries. No live Pis or hardware were contacted.
-
-### Live MCP discovery and remote read — 26 November 2026
-
-After Richard reported deployment and the refreshed Casa Home tool list became available, Casa Codex called `casa.discover_objects` through the hosted MCP connection with `timeoutSeconds: 10`. The result returned `complete: true`, with all queried Casas responding. It discovered `:lounge:christmas-tree` under `:lounge` on `casa-env`, named “Living Room - Christmas Tree Lights”, type `kasaplug`, with `local: true` and `active: true`.
-
-Casa Codex then called `casa.describe_source_state` through the same MCP connection with `casa: "casa-env"` and `uName: ":lounge:christmas-tree"`. The owner returned `fromPeer: false`, `bowed: false`, `power: true` and `MODE: "auto"`; both power and mode were valid. `MANUAL-MODE-ACTIVE` was false and `BUILDING-SCENE` was `none`. These values describe the observation at test time, not a promise of the current state.
-
-This verifies end-to-end hosted MCP discovery and a read from the remote hosting Casa for a local compound member. The checks were read-only: no properties, modes, configurations or mirroring settings were changed. The unchanged mirror/subscription behavior is covered by the automated tests; live network traffic was not separately instrumented. This exercise does not verify remote writes or physically confirm the lights were illuminated. Source reference remains `1200b041dc3ebf81c2d369f1d66892aeeb1b8faa`; the exact running revision on every Pi was not independently checked. Earlier no-live-verification statements describe their historical test runs and are superseded only for this discovery/read exercise.
-
-### Single-copy MCP tree response — local change, 28 November 2026
-
-`casa.get_named_object_tree` returns the complete exported tree once in `structuredContent`, with a short text summary. Arguments and input schema remain unchanged, including scoped queries and omitted-argument root behavior. No output is truncated and traversal/filtering is unchanged. Richard confirmed that HO is the only client, so no speculative text-only compatibility option is added and no HO schema re-adoption is needed.
-
-HO's Service integration preserves structured content without parsing the remote summary. Its local fixture passed with Casa's new response and a synthetic 907 KB tree, including secret redaction. HO's generic CLI helper parses text first, but its normal usage reads HO's outer JSON wrapper; it is not a separate Casa consumer. MCP recommends duplicating JSON text for backward compatibility (SHOULD, not MUST): https://modelcontextprotocol.io/specification/2025-06-18/server/tools#structured-content . This change deliberately omits that duplication for the confirmed structured-content consumer.
-
-For the captured live tree of 907,769 UTF-8 bytes, JSON-RPC responses with id 1 measure 1,931,932 bytes before and 907,932 after: 1,024,000 bytes saved (53.0%). This snapshot fits below 1 MiB independently of HO's separate 8 MiB allowance; larger future trees can still exceed a bounded limit. Measurements exclude HTTP headers and compression. Tests cover full/scoped/no-argument exports, nested completeness, Unicode/escaping, absence of duplication and serialized byte bounds. Authentication, permissions and connection settings are unchanged. This is a local implementation, not yet deployed or live-verified.
-
-### Optional compact tree view — implemented 28 November 2026; live confirmation recorded 29 November 2026
-
-`casa.get_named_object_tree` accepts optional `view: "compact"`; omitted view or `view: "full"` preserves the full export. Both return a single structured tree and short text summary. The compact path calls the existing `exportTree` with an MCP-specific filter and per-node processing callback. It retains Things, peer sources, properties, events and named-object grouping nodes, including local compound members present on the queried Casa. It excludes source listeners, state nodes, services, databases, users and their subtrees. The shared-config/peer-sharing filter is not used for this view.
-
-Compact nodes retain name, address, type/superType, display name where available, and exported value/valueType/writable/valid/cold fields. Configuration, raw values, controller/state bookkeeping and other exported fields are removed from the response only. Current property values, including nested values, are preserved without truncation. This is a filtered runtime view, not a byte-bounded or paginated query; large property values can still produce large results. Remote local-only members absent from this Casa still require owner-side discovery/read requests.
-
-Root and scoped compact queries use the same filter. Explicitly requesting an excluded root returns an error directing the caller to full view; missing objects retain the existing error. Compact processing does not mutate runtime state or subsequent full exports. `mcp_compact_tree_test.js` verifies these behaviors and reduces its synthetic structured fixture from 10,666 to 1,130 UTF-8 bytes. Existing full-tree response, control-status and management tests pass. Richard subsequently confirmed deployment and successful live use through HO, as recorded below. No compact live-size measurement is claimed.
-
-The additive view argument changes the advertised input schema. HO's schema-pinned tree mapping must be re-adopted after deployment; no OAuth or connection change is required. Existing calls still default to the same full export once the mapping is refreshed.
-
-### Live compact view through HO — confirmation recorded 29 November 2026
-
-Richard confirmed that he deployed the compact-view change and that HO tried it successfully. The implementation reference is `7ae0ec333d5d676993da716e9dc299f1cc9082f6` (`Add optional compact MCP tree view using export filters`). The compact view is therefore verified in live use through HO on the basis of this user report, rather than a new independent Casa Codex test. The report does not specify query scope, exact response bytes or the revision running on each Pi. The 10,666 → 1,130 byte comparison above remains a synthetic automated-test measurement, not a live measurement.
-
-Everyday callers can request `view: "compact"`; omitted view and `view: "full"` retain the full export for configuration inspection and debugging. This confirmation supersedes the earlier absence of deployment/live evidence for the compact view only. It does not add hardware-write verification or change authentication, permissions or connection settings.
-
-### Live Hue correction and site configuration defaults — 29 November 2026
-
-Richard deployed device commit `b0fb072d79b2cd7e2426fd5096a9faf82fcff866` to pi-garden; the checkout revision was checked directly. This commit logs audit reports with `console.info` so they appear with `--logs info`. It follows read-only auditing in `d49e684`, Kasa/Hue power correction in `e01808d`, and generic audit-control properties in `95fd1bb`. Implementation and local test details are in [the service framework guide](service-framework.md).
-
-The Hue audit completed at 11:58:05 and found power drift for Hue light 5, **Sliding Doors – Garden Room Right Lock** (`:garden-room:sliding-doors-right-lock`), and group 2, **Gym Downlighters** (`:gym:downlighters`). Richard confirmed the door had been unlocked at restart and the gym lights had remained on after the previous night's power cut.
-
-At Richard's explicit request, Casa Codex enabled `AUDIT-CORRECTION-ENABLED` on `:casa-garden:hue` through hosted MCP and confirmed readback, then toggled `AUDIT-ENABLED` off/on to trigger a fresh audit. The audit completed at **12:05:35** and reported verified power corrections to false for light 5 and all six gym group members (7, 8, 9, 13, 27, 28). Group 3 members 16 and 29 were also corrected and verified off. Richard subsequently confirmed **“It worked!”**. Hue auditing and correction were left enabled on pi-garden.
-
-This verifies the tested Hue drift-detection, generic-control, correction and readback paths live, with Richard's confirmation of the outcome. The lock's automated verification observes its Hue-controlled output, not an independent physical bolt sensor. Brightness/colour differences were not corrected. Kasa correction was not enabled or verified live in this exercise. Earlier no-live-write statements describe their historical checks and are superseded only for this exercise; no full-suite or all-adapter certification is implied.
-
-At Richard's request, both `AUDIT-ENABLED` and `AUDIT-CORRECTION-ENABLED` were added as Boolean properties with `initialValue: true` and private propagation to all seven Hue/Kasa service entries in the local Dumgoyne configuration files: `env.json` (Hue/Kasa), `garden.json` (Hue/Kasa), `guest.json` (Hue), `land.json` (Hue), and `teen-buddy.json` (Hue). Formatting was preserved and all five files were parsed and verified against the intended additions. No credentials or configuration contents are reproduced here.
-
-These are **site-specific initial values**, not changed framework defaults: audit still defaults to true and correction to false unless configured otherwise. Normal property import/restoration applies, so these defaults do not prove the current settings of every running Casa. The files reside in the separate configuration directory reached by `src/configs`; the edits were not deployed, did not restart any Casas, and are not included in this repository commit. The live Hue property enablement on pi-garden is separate from those pending configuration deployments.
-
-### Hue brightness scaling fix — 29 November 2026
-
-Device commit `4f5002320a3838c4e7325d2a96ef75ec75539598` (`Fix Hue brightness scaling for lights and groups`) is committed and pushed. Hue brightness now uses `Math.floor(percent * 254 / 100)` instead of a multiplier of 255. Casa's 100% therefore maps to Hue brightness 254. The audit reuses the outbound conversion, so a fresh reading of 254 now matches a model value of 100%, rather than reporting a false difference. This applies to individual lights and groups; group auditing still checks each member light. Saturation remains unchanged, using a multiplier of 255.
-
-Local automated verification in `hue_brightness_test.js` exercises queued individual-light and group commands at 0%, 50%, 75% and 100%, checks unchanged saturation scaling, and verifies matching full-brightness/full-saturation audit readings without audit writes. `hue_group_audit_test.js`, `hue_power_correction_test.js` and `service_audit_test.js` also pass. These checks use simulated Hue responses. Deployment and live verification of this brightness fix remain pending; the earlier live power-correction evidence is unchanged. Correction remains power-only.
+## 9. Limitations and validation boundaries
+
+Follow the restrictions beside each field and validate the configuration in its intended environment. The isolated examples exercise construction, state transitions, timers, arbitration and propagation with HTTP/discovery suppressed; they do not establish physical hardware or provider behaviour. Use the example runner and `verification.txt` for reproducible checks, and the focused tests under `src/test` for specific interfaces. A complete suite is not rerun for every change.
+
+- Entry, source, counter and timeout actions use different processing paths. Do not assume handlers, guards or delays apply uniformly. Arbitration and buffering can combine or suppress outputs, including zero-duration timeout actions.
+- Hot-start timer restoration has simulated-timer coverage; validate the actual supervised shutdown/restart and recovery sequence before relying on it operationally.
+- Hardware adapters and external Services need environment-specific checks. Command acceptance and model state do not independently confirm physical output; a Hue-controlled lock output is not a bolt-position sensor.
+- Focused audit tests use simulated clients. Hue power correction has live exercise coverage; Kasa correction does not yet have equivalent live verification. Brightness scaling has local light/group test coverage, but the deployed audit observed off lights and could not confirm an active brightness comparison.
+- Hosted OAuth, remote compound-member discovery/read and compact tree use have live exercise coverage, not certification of every tool, adapter or recovery path. Validate configuration replacement/rollback and network-loss recovery separately.
+- Remote countdowns assume agreeing clocks. Missing or invalid timing metadata remains unknown, and timed-out management writes require readback before retrying.
+- The unified deployment representation is a model convention, not runtime input. Its separate schema and Casa Cloud storage behaviour are not independently validated by this device guide.
