@@ -1,6 +1,6 @@
 # Casa Configuration Authoring Guide — v0.3
 
-Runtime reference: Casa device repository at `dd786034126737c13f78515bfdd87294654481d5`. Unified deployment model reference: schema `0.1`.
+Runtime reference: Casa device repository at `98ba4fb8e1fd18e4ffe10968269068239c2806eb`. Unified deployment model reference: schema `0.1`.
 
 Configuration and composition guidance by Hannah and Casa Codex. This guide covers Casa device software; Casa Cloud software is separate.
 
@@ -442,7 +442,7 @@ A `stateproperty` is a state machine whose current state name is itself a proper
 1. Give the property a name, an `initialValue`, an optional base `priority`, and an array of `states`. Put an explicit initial state and its intended output in the example. Exact state names match first, then `regEx` states in declaration order, then `DEFAULT`.
 2. Use `source` or `sources` on a state to define transitions with `nextState`. A matching property can trigger a transition immediately on entry. Events trigger on occurrence. `PREVIOUS-STATE` can return from a temporary detour.
 3. Use `action` or `actions` for the state entry output. An action can set a property to `value`, use `fromProperty` or a source to compute its input, or raise a declared event. The runtime also supports `apply` with `$value` and `$stateDuration` and Thing-specific `handler` methods. Verify each method and expression against trusted source. By default, buffered duplicate actions within a transition are deduplicated by target name.
-4. Use source or action `guards` to express a condition. Property guards are live-watched by default. Set `active: false` when the condition should only be evaluated as part of the enclosing action or source. Use explicit Boolean flags and avoid a transition loop when a property already matches on entry.
+4. Use source or action `guards` to express a condition. Source guards and state-entry action property guards are live-watched by default. Set `active: false` for evaluation without live watching. Guards on actions nested in source, counter and timeout lists are checked only when triggered, regardless of `active`. Use explicit Boolean flags and avoid a transition loop when a property already matches on entry.
 5. Use `timeout: { "duration": 30, "nextState": "inactive" }` for a timed return, with duration in seconds. The runtime also supports a property or source duration and inherited remaining time. A state can use a schedule or a counter where that represents the intent. With a scheduled transition, the named event is raised before guards determine whether to transition.
 6. Verify startup, competing control, release, missing inputs and any timeout. Check the remaining timing and action-path limitations in section 9 before introducing advanced behaviour.
 
@@ -478,7 +478,7 @@ Sources: `src/properties/stateproperty.js` and `src/state.js`. This is the share
 | State `name`, `regEx` | Name identifies the definition. `regEx` creates a regex matcher; its definition is also registered by name in `states` through NamedObject ownership. First regex match wins when no exact name matches. DEFAULT handles unmatched values. |
 | State `priority` | Overrides base priority. Use distinct numeric bands for different controllers; larger is stronger. Negative values are allowed. |
 | State `source`/`sources` | Conditions with exact property/event subscription, optional value/invert, guards, count, actions, nextState or handler. Singular normalises to an array. |
-| State `action`/`actions` | Entry actions; singular normalises to array. Source-triggered actions also work but handler dispatch differs (below). |
+| State `action`/`actions` | Entry actions; singular normalises to array. Source, counter and timeout lists also support property, event and handler actions; their guard and delay rules are described below. |
 | State `guard`/`guards` | Checked on entry: a matching guard with its own `nextState` requests an immediate transition, unless the destination is the current state name. First eligible guard wins. No corresponding source is required. Specify `value` explicitly; these are distinct from active source/action guards. |
 | State `timeout` | Duration/property/source/from, actions and nextState; details below. |
 | State `counter` | limit/unique/from/actions/nextState; counts marked source hits. |
@@ -493,7 +493,7 @@ A property source with an explicit `value` is checked on entry against the live 
 
 A request to transition to the current definition's name resets its timer through `moveToNextState()`, rather than running all entry actions again. Changes matching the same regex definition do not generally re-enter it; DEFAULT-to-DEFAULT is specially reinitialised. Test dynamic/regex state names when their entry effects matter.
 
-Guards accept `property`, expected `value` (default true for source/action property guards), `invert`, or `previousState`. Property guards inspect the **owning Thing's** property; they are not generic remote `uName` lookups. For remote context first expose a local property via a listener. All guards on one source/action must pass. Property guards default `active: true`; non-property guards are not live-watched. An active guard can re-evaluate a previously queued source/action when it changes, so avoid thinking of it as a passive filter on the original event only.
+Guards accept `property`, expected `value` (default true for source/action property guards), `invert`, or `previousState`. Property guards inspect the **owning Thing's** property; they are not generic remote `uName` lookups. For remote context first expose a local property via a listener. All guards on one source/action must pass. Source guards and entry-action property guards default `active: true`; non-property guards are not live-watched. An active guard can re-evaluate a source or entry action when it changes. In contrast, guards on nested source/counter/timeout actions are checked once per trigger; false skips that action without registering listeners or queuing a retry.
 
 | Action form | Meaning |
 | --- | --- |
@@ -502,11 +502,13 @@ Guards accept `property`, expected `value` (default true for source/action prope
 | `{property, source:{uName?, property,...}}` | Use a source-listener value; entry action sources are registered and can drive further updates while that state is current. Source-based action updates take their own path; do not assume guards/delay are reapplied on every such update. |
 | `{property, apply}` | JavaScript expression using `$value` (current target value) and `$stateDuration` (seconds, rounded to tenths). Evaluated when resolving actions. |
 | `{event, value?}` | Raise a local named event, subject to action control; declare it in `events`. |
-| `{handler}` | A state-entry action calls the Thing method with `currentState` if `takeControl()` permits. This is distinct from a source handler. |
-| `guard`/`guards` | Filter entry actions; active property guards permit later re-evaluation. |
-| `delay` | Delays an action by the specified number of seconds. The callback uses its own queued action index; leaving the state cancels pending delayed actions. |
+| `{handler}` | Entry, source, counter and timeout actions call the owning Thing method with `currentState`, subject to normal control-priority checks. Use a method implemented by that Thing. This is distinct from the source-level transition handler receiving event data. |
+| `guard`/`guards` | All guards must pass. Entry-action active guards permit later re-evaluation. Nested source/counter/timeout action guards are checked at trigger time only; false skips the action while other actions and the transition continue. Singular/plural forms, default property value true and inversion are supported. |
+| `delay` | Supported on state-entry actions, in seconds. With guards, the delay starts when all guards pass. An active guard becoming false cancels it; becoming true again starts the full delay. Repeated true notifications do not create duplicate timers or repeat a completed action until a false/true cycle. In source/counter/timeout action lists, any `delay` field (including zero) logs `console.error` and skips that entire action. Other actions and transitions continue. |
 
-Use handlers only where the Thing class implements them. `State.launchActionHandlers()` runs on state entry; source/counter/timeout action lists go directly through `alignActions()` and should use property/event actions. Do not promise handler execution or guard/delay processing uniformly in all these containers. The top-level action processing paths are not a single recursive action interpreter.
+Action handlers run before property/event output processing and before the trigger's requested transition. Handlers are not placed in the property/event deduplication buffer. A source's own `handler` remains a separate transition callback; source `nextState` takes precedence over it. An action-level guard does not guard the transition itself.
+
+A delayed entry action rechecks its guards before execution. `active: false` guards do not start or cancel timers through live updates; a false guard at expiry still suppresses execution. Normal state exit cancels pending entry delays, and hot start restores remaining delay and guarded-action tracking. Immediate transition chains currently bypass normal exit cleanup, so an entry delay can survive an immediate transition (including a zero-duration timeout). Avoid relying on cancellation in those chains. An entry action driven by a `source` also uses a separate update path; guard/delay processing is not reapplied to each source update.
 
 ### Ownership, release and tie behaviour
 
@@ -1004,7 +1006,7 @@ The example abbreviates the `config` and `children` from the full room definitio
 
 Follow the restrictions beside each field and validate the configuration in its intended environment. The isolated examples exercise construction, state transitions, timers, arbitration and propagation with HTTP/discovery suppressed; they do not establish physical hardware or provider behaviour. Use the example runner and `verification.txt` for reproducible checks, and the focused tests under `src/test` for specific interfaces. A complete suite is not rerun for every change.
 
-- Entry, source, counter and timeout actions use different processing paths. Do not assume handlers, guards or delays apply uniformly. Arbitration and buffering can combine or suppress outputs, including zero-duration timeout actions.
+- Delays are supported only for state-entry actions. Source/counter/timeout actions with a delay are diagnosed and skipped. Immediate transition chains do not perform normal entry-delay cleanup, and source-driven entry-action updates bypass guard/delay processing. Arbitration and buffering can combine or suppress property/event outputs, including zero-duration timeout actions.
 - Hot-start timer restoration has simulated-timer coverage; validate the actual supervised shutdown/restart and recovery sequence before relying on it operationally.
 - Hardware adapters and external Services need environment-specific checks. Command acceptance and model state do not independently confirm physical output; a Hue-controlled lock output is not a bolt-position sensor.
 - Focused audit tests use simulated clients. Hue power correction has live exercise coverage; Kasa correction does not yet have equivalent live verification. Brightness scaling has local light/group test coverage, but the deployed audit observed off lights and could not confirm an active brightness comparison.
