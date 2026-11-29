@@ -1,6 +1,6 @@
 # Casa Configuration Authoring Guide — v0.3
 
-Runtime reference: Casa device repository at `b0fb072d79b2cd7e2426fd5096a9faf82fcff866`. Unified deployment model reference: schema `0.1`.
+Runtime reference: Casa device repository at `4f5002320a3838c4e7325d2a96ef75ec75539598`. Unified deployment model reference: schema `0.1`.
 
 The v0.2 device review is by **Casa Codex**. This revision adds composition guidance and the Thing catalogue by **Hannah**, 25 November 2026.
 
@@ -1180,3 +1180,9 @@ This verifies the tested Hue drift-detection, generic-control, correction and re
 At Richard's request, both `AUDIT-ENABLED` and `AUDIT-CORRECTION-ENABLED` were added as Boolean properties with `initialValue: true` and private propagation to all seven Hue/Kasa service entries in the local Dumgoyne configuration files: `env.json` (Hue/Kasa), `garden.json` (Hue/Kasa), `guest.json` (Hue), `land.json` (Hue), and `teen-buddy.json` (Hue). Formatting was preserved and all five files were parsed and verified against the intended additions. No credentials or configuration contents are reproduced here.
 
 These are **site-specific initial values**, not changed framework defaults: audit still defaults to true and correction to false unless configured otherwise. Normal property import/restoration applies, so these defaults do not prove the current settings of every running Casa. The files reside in the separate configuration directory reached by `src/configs`; the edits were not deployed, did not restart any Casas, and are not included in this repository commit. The live Hue property enablement on pi-garden is separate from those pending configuration deployments.
+
+### Hue brightness scaling fix — 29 November 2026
+
+Device commit `4f5002320a3838c4e7325d2a96ef75ec75539598` (`Fix Hue brightness scaling for lights and groups`) is committed and pushed. Hue brightness now uses `Math.floor(percent * 254 / 100)` instead of a multiplier of 255. Casa's 100% therefore maps to Hue brightness 254. The audit reuses the outbound conversion, so a fresh reading of 254 now matches a model value of 100%, rather than reporting a false difference. This applies to individual lights and groups; group auditing still checks each member light. Saturation remains unchanged, using a multiplier of 255.
+
+Local automated verification in `hue_brightness_test.js` exercises queued individual-light and group commands at 0%, 50%, 75% and 100%, checks unchanged saturation scaling, and verifies matching full-brightness/full-saturation audit readings without audit writes. `hue_group_audit_test.js`, `hue_power_correction_test.js` and `service_audit_test.js` also pass. These checks use simulated Hue responses. Deployment and live verification of this brightness fix remain pending; the earlier live power-correction evidence is unchanged. Correction remains power-only.
