@@ -1,6 +1,6 @@
 # Casa Configuration Authoring Guide — v0.3
 
-Runtime reference: Casa device repository at `5c87cf64a3ed5152aabb1fce4ec3845ca98f8ccd`. Unified deployment model reference: schema `0.1`.
+Runtime reference: Casa device repository at `caf2e1c12d6d7ef4a99c5e95c1ba05e8b5714240`. Unified deployment model reference: schema `0.1`.
 
 Configuration and composition guidance by Hannah and Casa Codex. This guide covers Casa device software; Casa Cloud software is separate.
 
@@ -680,10 +680,10 @@ When configured, the device MCP service accepts JSON-RPC at `/mcp` by default. T
 
 | MCP tool | Arguments and behaviour |
 | --- | --- |
-| `casa.get_control_status` | `{uName}`: read current MODE, controller identity/state, live manual countdown and expected return to auto. |
-| `casa.set_mode_manual` | `{uName, duration?}`: enter manual mode; positive finite seconds when supplied, otherwise the configured default. An already-active manual override is unchanged. |
-| `casa.renew_manual_override` | `{uName, duration}`: replace the remaining time of an active manual state with this many positive finite seconds from now. Repeating the same duration restarts its timer. |
-| `casa.release_manual_override` | `{uName}`: clear only the manual active flag and duration. Other modes remain intact; release does not guarantee auto if another mode takes control. |
+| `casa.get_control_status` | `{uName, casa?}`: read current MODE, controller identity/state, live manual countdown and expected return to auto. |
+| `casa.set_mode_manual` | `{uName, casa?, duration?}`: enter manual mode; positive finite seconds when supplied, otherwise the configured default. An already-active manual override is unchanged. |
+| `casa.renew_manual_override` | `{uName, casa?, duration}`: replace the remaining time of an active manual state with this many positive finite seconds from now. Repeating the same duration restarts its timer. |
+| `casa.release_manual_override` | `{uName, casa?}`: clear only the manual active flag and duration. Other modes remain intact; release does not guarantee auto if another mode takes control. |
 | `casa.export_config` | `{scope: "casa" \| "gang"}`: export local stored database documents, database name and revision. |
 | `casa.preview_config` | `{options}`: invoke the existing configuration preview command with its documented options/patch format. |
 | `casa.deploy_config` | `{scope, expectedRevision, docs}`: replace one local configuration database using edited export records and the current revision; back up first and read back afterwards. |
@@ -697,7 +697,9 @@ Control status returns identity/display name, `observedAt`, `mode`, `modeValid`,
 
 `returnToAuto.status` is `already_auto`, `expected`, `not_scheduled` or `unknown`. A timed mode with published MODE-RESTING-STATE equal to auto supplies `expectedAt`: manual expiry followed by settling, provided another mode or override does not intervene. Suitable wording is “The room is in manual mode; automatic control is expected to resume in about two minutes.” Unknown timing must remain unknown. Local and peer sources use MODE-EXPIRES-AT and MODE-RESTING-STATE through generic property reads. Missing or invalid/cold state or expiry metadata yields unknown timing.
 
-The three MCP manual-write tools require valid MODE and manual duration/active properties and return `{ok: true, completed, controlStatus}` in text and structured content. Local sources and PeerSource mirrors use shared `SourceBaseConsoleApi` commands through generic property reads/writes. Renewal writes the duration with `forceUpdate: true`, including equal durations, without accessing the owner's state machine. Concrete type and locality do not gate these commands. They observe mode processing for up to one second; `completed: false` means completion could not be observed. Peer mirrors receive the owner’s expiry timestamp, enabling remote renewal completion checks. Older owners without expiry metadata still yield unknown timing and cannot confirm renewal completion. Do not automatically repeat renewal because of that observation limit. Acceptance and observed mode do not confirm physical outputs.
+The four manual-control/status tools route to the hosting Casa through its Console API, including for compound members that have no PeerSource at the gateway. Supply `casa` from discovery when visible object ownership or an ancestor cannot identify the host. Status is read on the hosting Casa rather than from a potentially stale gateway mirror. A remotely obtained owner-local observation reports `timingAuthority: "local"`; this field describes the observation source, not the network path. Both the gateway and hosting Casa need compatible handlers. No PeerSources or subscriptions are created.
+
+The three MCP manual-write tools require valid MODE and manual duration/active properties on the target and return `{ok: true, completed, controlStatus}` in text and structured content. Shared `SourceBaseConsoleApi` commands use generic property reads/writes. Renewal writes the duration with `forceUpdate: true`, including equal durations, without accessing the owner’s state machine. Concrete type and locality do not gate these commands. The hosting Console API observes mode processing for up to one second; `completed: false` means completion could not be observed. Missing or invalid/cold expiry metadata yields unknown timing and cannot confirm renewal completion. Do not automatically repeat renewal because of that observation limit. Acceptance and observed mode do not confirm physical outputs.
 
 Mode properties publish read-only `<NAME>-EXPIRES-AT` (UTC epoch milliseconds) and `<NAME>-RESTING-STATE`, following the mode's propagation settings. An expiry of -1 means no active mode timer. Renewal publishes the new deadline; release/expiry clear it; settling timers are excluded. Hot start republishes the restored deadline. Read these generic properties for local and peer timing, rather than inspecting owner timers.
 
@@ -707,11 +709,12 @@ At the selected source's console-command scope:
 
 | Console command | Paired Source Console API method |
 | --- | --- |
+| `getControlStatus` | `getControlStatus` |
 | `setManualMode [seconds]` | `setManualMode` |
 | `renewManualOverride <seconds>` | `renewManualOverride` |
 | `releaseManualOverride` | `releaseManualOverride` |
 
-All three support `--help` and `--usage`. Supplied durations must be positive finite seconds. The semantics match the manual operations above, but these console API commands return command success/error; the MCP wrapper adds bounded observation and control status. Entering manual mode does not itself set a device output.
+`getControlStatus` takes no arguments and returns the control-status object described above. The three manual-write commands support `--help` and `--usage`; supplied durations must be positive finite seconds. They retain their command success/error replies. MCP uses the hosting Console API’s `applyManualControl` operation to invoke those commands and add bounded observation and control status. Entering manual mode does not itself set a device output.
 
 #### Editing and deploying configuration
 
@@ -752,7 +755,7 @@ Use the returned Casa name and object address with `casa.describe_thing({casa, u
 
 Local requests use the paired Console API; remote requests use the hosting Casa's Console API over the existing peer Socket.IO connection. Both endpoints need compatible handlers. Management requests time out after 30 seconds and are not automatically replayed after reconnect. A timed-out write has an unknown outcome: read back before retrying.
 
-Building scene tools also accept explicit `casa` routing; without it they use the generic mirrored-property interface. Manual command dispatch can route to the owner, but manual status observation still requires a visible local object or mirror. Configuration deployment/restart remain local to the endpoint; discovery does not extend their scope.
+Building scene tools also accept explicit `casa` routing; without it they use the generic mirrored-property interface. All four manual-control/status tools accept optional `casa` and route to the hosting Console API for validation, generic writes and status observation, including targets without a gateway mirror. Configuration deployment/restart remain local to the endpoint; discovery does not extend their scope.
 
 ### Choosing a tree view
 
