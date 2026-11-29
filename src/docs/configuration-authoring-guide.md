@@ -1,6 +1,6 @@
 # Casa Configuration Authoring Guide — v0.3
 
-Runtime reference: Casa device repository at `caf2e1c12d6d7ef4a99c5e95c1ba05e8b5714240`. Unified deployment model reference: schema `0.1`.
+Runtime reference: Casa device repository at `284cacf17b4c104fa36b3d0b5496175afb9cf618`. Unified deployment model reference: schema `0.1`.
 
 Configuration and composition guidance by Hannah and Casa Codex. This guide covers Casa device software; Casa Cloud software is separate.
 
@@ -763,9 +763,13 @@ Building scene tools also accept explicit `casa` routing; without it they use th
 
 Use `view: "compact"` for everyday inspection. It retains Things, peer sources, properties, events and grouping nodes, including visible local compound members. It excludes source listeners, state nodes, services, databases, users and their subtrees. Nodes retain identity, type, display name and exported value/valueType/writable/valid/cold fields. Configuration and controller bookkeeping are omitted; nested current values are preserved.
 
-Omitting `view`, or specifying `view: "full"`, returns the full export for configuration inspection and debugging. Requesting an excluded root in compact view returns an error directing the caller to full view. Neither view is paginated or byte-bounded; large property values can still produce large responses. Scope the query where possible. A tree query does not fetch remote local-only members absent from the gateway; use object discovery and owner-side reads for those.
+Omitting `view`, or specifying `view: "full"`, returns the full export for configuration inspection and debugging. Requesting an excluded root in compact view returns an error directing the caller to full view. Neither view is paginated. Without `maxBytes`, existing queries remain unchanged and have no byte limit; large property values can still produce large responses. Scope the query where possible. A tree query does not fetch remote local-only members absent from the gateway; use object discovery and owner-side reads for those.
 
-HO's Service capability mapping must include the optional `view` argument to request compact results. This does not require an OAuth reconnection. Full exports and some property values can contain sensitive information; do not treat either view as a general redaction boundary.
+Use optional `maxBytes` with either view to limit the complete JSON-RPC success body, including its envelope and text summary, measured as serialized UTF-8 bytes rather than characters. It must be a positive safe integer (1–9,007,199,254,740,991). A response exactly at the limit succeeds; a larger response returns an explicit size error stating the required bytes and requested limit, with no tree or partial result. Choose a smaller subtree, use compact view, or increase the limit. Error replies are not subject to this limit, so even a very small allowance can return a readable error. The tree is built before measurement: this limits the success reply, not export memory or processing time.
+
+For example, `casa.get_named_object_tree({uName: ":lounge", view: "compact", maxBytes: 262144})` requests the complete compact lounge subtree only if its success body fits within 256 KiB.
+
+HO's Service capability mapping must include optional `view` and `maxBytes` arguments to request compact results and a byte limit respectively. This does not require an OAuth reconnection. Full exports and some property values can contain sensitive information; do not treat either view as a general redaction boundary.
 
 ## 5. Connect Things to Services
 
