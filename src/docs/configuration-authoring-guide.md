@@ -1,6 +1,6 @@
 # Casa Configuration Authoring Guide — v0.3
 
-Runtime reference: Casa device repository at `7ae0ec333d5d676993da716e9dc299f1cc9082f6`. Unified deployment model reference: schema `0.1`.
+Runtime reference: Casa device repository at `b0fb072d79b2cd7e2426fd5096a9faf82fcff866`. Unified deployment model reference: schema `0.1`.
 
 The v0.2 device review is by **Casa Codex**. This revision adds composition guidance and the Thing catalogue by **Hannah**, 25 November 2026.
 
@@ -1166,3 +1166,17 @@ The additive view argument changes the advertised input schema. HO's schema-pinn
 Richard confirmed that he deployed the compact-view change and that HO tried it successfully. The implementation reference is `7ae0ec333d5d676993da716e9dc299f1cc9082f6` (`Add optional compact MCP tree view using export filters`). The compact view is therefore verified in live use through HO on the basis of this user report, rather than a new independent Casa Codex test. The report does not specify query scope, exact response bytes or the revision running on each Pi. The 10,666 → 1,130 byte comparison above remains a synthetic automated-test measurement, not a live measurement.
 
 Everyday callers can request `view: "compact"`; omitted view and `view: "full"` retain the full export for configuration inspection and debugging. This confirmation supersedes the earlier absence of deployment/live evidence for the compact view only. It does not add hardware-write verification or change authentication, permissions or connection settings.
+
+### Live Hue correction and site configuration defaults — 29 November 2026
+
+Richard deployed device commit `b0fb072d79b2cd7e2426fd5096a9faf82fcff866` to pi-garden; the checkout revision was checked directly. This commit logs audit reports with `console.info` so they appear with `--logs info`. It follows read-only auditing in `d49e684`, Kasa/Hue power correction in `e01808d`, and generic audit-control properties in `95fd1bb`. Implementation and local test details are in [the service framework guide](service-framework.md).
+
+The Hue audit completed at 11:58:05 and found power drift for Hue light 5, **Sliding Doors – Garden Room Right Lock** (`:garden-room:sliding-doors-right-lock`), and group 2, **Gym Downlighters** (`:gym:downlighters`). Richard confirmed the door had been unlocked at restart and the gym lights had remained on after the previous night's power cut.
+
+At Richard's explicit request, Casa Codex enabled `AUDIT-CORRECTION-ENABLED` on `:casa-garden:hue` through hosted MCP and confirmed readback, then toggled `AUDIT-ENABLED` off/on to trigger a fresh audit. The audit completed at **12:05:35** and reported verified power corrections to false for light 5 and all six gym group members (7, 8, 9, 13, 27, 28). Group 3 members 16 and 29 were also corrected and verified off. Richard subsequently confirmed **“It worked!”**. Hue auditing and correction were left enabled on pi-garden.
+
+This verifies the tested Hue drift-detection, generic-control, correction and readback paths live, with Richard's confirmation of the outcome. The lock's automated verification observes its Hue-controlled output, not an independent physical bolt sensor. Brightness/colour differences were not corrected. Kasa correction was not enabled or verified live in this exercise. Earlier no-live-write statements describe their historical checks and are superseded only for this exercise; no full-suite or all-adapter certification is implied.
+
+At Richard's request, both `AUDIT-ENABLED` and `AUDIT-CORRECTION-ENABLED` were added as Boolean properties with `initialValue: true` and private propagation to all seven Hue/Kasa service entries in the local Dumgoyne configuration files: `env.json` (Hue/Kasa), `garden.json` (Hue/Kasa), `guest.json` (Hue), `land.json` (Hue), and `teen-buddy.json` (Hue). Formatting was preserved and all five files were parsed and verified against the intended additions. No credentials or configuration contents are reproduced here.
+
+These are **site-specific initial values**, not changed framework defaults: audit still defaults to true and correction to false unless configured otherwise. Normal property import/restoration applies, so these defaults do not prove the current settings of every running Casa. The files reside in the separate configuration directory reached by `src/configs`; the edits were not deployed, did not restart any Casas, and are not included in this repository commit. The live Hue property enablement on pi-garden is separate from those pending configuration deployments.
