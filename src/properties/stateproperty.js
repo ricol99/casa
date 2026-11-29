@@ -247,7 +247,7 @@ StateProperty.prototype.setStateTimer = function(_previousState, _state, _timeou
 
       if (timeoutDuration === 0) {
          if (_state.timeout.actions) {
-            this.alignActions(_state.timeout.actions, _state.priority);
+            this.alignActions(_state.timeout.actions, _state.priority, _state);
          }
          return timeoutNextState;
       }
@@ -265,7 +265,7 @@ StateProperty.prototype.timeoutInternal = function(_timeout) {
    this.owner.newTimeoutTransaction();
 
    if (_timeout.hasOwnProperty("actions") && _timeout.actions) {
-      this.alignActions(_timeout.actions, this.currentState.priority);
+      this.alignActions(_timeout.actions, this.currentState.priority, this.currentState);
    }
 
    if (_timeout.hasOwnProperty("nextState")) {
@@ -418,9 +418,12 @@ StateProperty.prototype.alignProperties = function(_properties) {
    }
 };
 
-StateProperty.prototype.alignActions = function(_actions, _priority) {
+StateProperty.prototype.alignActions = function(_actions, _priority, _guardState) {
 
    if (_actions) {
+      if (_guardState) {
+         _actions = _guardState.filterTriggeredActions(_actions);
+      }
       var outputActions = [];
       for (var h = 0; h < _actions.length; ++h) {
          if (_actions[h].hasOwnProperty("handler")) {

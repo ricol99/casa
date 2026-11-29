@@ -351,7 +351,7 @@ State.prototype.processSourceEvent = function(_sourceEventName, _name, _value) {
       console.log(this.uName+": processSourceEvent() active guard is now met");
 
       if (source.hasOwnProperty("actions")) {
-         this.owner.alignActions(source.actions, this.priority);
+         this.owner.alignActions(source.actions, this.priority, this);
       }
 
       if (source.hasOwnProperty("nextState") || source.hasOwnProperty("handler")) { 
@@ -375,7 +375,7 @@ State.prototype.processSourceEvent = function(_sourceEventName, _name, _value) {
             if (newSource) {
 
                if (newSource.hasOwnProperty("actions")) {
-                  this.owner.alignActions(newSource.actions, this.priority);
+                  this.owner.alignActions(newSource.actions, this.priority, this);
                }
 
                if (newSource.hasOwnProperty("nextState") || newSource.hasOwnProperty("handler")) { 
@@ -384,7 +384,7 @@ State.prototype.processSourceEvent = function(_sourceEventName, _name, _value) {
             }
 
             if (sources[i].hasOwnProperty("actions")) {
-               this.owner.alignActions(sources[i].actions, this.priority);
+               this.owner.alignActions(sources[i].actions, this.priority, this);
             }
 
             if (sources[i].hasOwnProperty("nextState") || sources[i].hasOwnProperty("handler")) { 
@@ -458,6 +458,24 @@ State.prototype.checkGuard = function(_guardedObject, _activeQueue) {
    }
 
    return ret;
+};
+
+// Triggered actions are checked once, without registering active guard listeners.
+State.prototype.filterTriggeredActions = function(_actions) {
+   return _actions.filter((action) => {
+      var guards = action.hasOwnProperty("guard") ? [action.guard] : action.guards;
+      if (!guards) {
+         return true;
+      }
+      var resolvedGuards = guards.map((guard) => {
+         var resolved = util.copy(guard, true);
+         if (resolved.hasOwnProperty("property")) {
+            util.ensureExists(resolved, "value", true);
+         }
+         return resolved;
+      });
+      return this.checkGuard({ guards: resolvedGuards });
+   });
 };
 
 State.prototype.processActiveActionGuards = function(_propName, _propValue) {
@@ -563,7 +581,7 @@ State.prototype.initialiseCounter = function(_previousState) {
       if (this.counter.count >= this.counter.limit) {
 
          if (this.counter.hasOwnProperty("actions")) { 
-            this.owner.alignActions(this.counter.actions, this.priority);
+            this.owner.alignActions(this.counter.actions, this.priority, this);
          }
 
          if (this.counter.hasOwnProperty("nextState")) {
@@ -750,7 +768,7 @@ State.prototype.checkSourceProperties = function() {
                    (!invert && (source.getProperty(this.sources[i].property) === this.sources[i].value))) {
 
                   if (this.sources[i].hasOwnProperty("actions")) {
-                     this.owner.alignActions(this.sources[i].actions, this.priority);
+                     this.owner.alignActions(this.sources[i].actions, this.priority, this);
                   }
 
                   // Property already matches so move to next state immediately
