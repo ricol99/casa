@@ -520,7 +520,7 @@ McpService.prototype.handleJsonRpc = function(_body, _request, _response) {
                description: "Read current MODE, manual override countdown and expected return to auto. Times are estimates, not guarantees of hardware state.",
                inputSchema: {
                   type: "object",
-                  properties: { uName: { type: "string" } },
+                  properties: { uName: { type: "string" }, casa: { type: "string", description: "Hosting Casa; optional when a visible ancestor identifies the host" } },
                   required: [ "uName" ]
                },
                annotations: { readOnlyHint: true }
@@ -532,7 +532,7 @@ McpService.prototype.handleJsonRpc = function(_body, _request, _response) {
                inputSchema: {
                   type: "object",
                   properties: {
-                     uName: { type: "string" },
+                     uName: { type: "string" }, casa: { type: "string", description: "Hosting Casa; optional when a visible ancestor identifies the host" },
                      duration: { type: "number", exclusiveMinimum: 0 }
                   },
                   required: [ "uName" ]
@@ -545,15 +545,15 @@ McpService.prototype.handleJsonRpc = function(_body, _request, _response) {
                name: "casa.release_manual_override",
                title: "Release Manual Override",
                description: "Release only manual mode and return observed control status. Other active modes are preserved.",
-               inputSchema: { type: "object", properties: { uName: { type: "string" } }, required: [ "uName" ] },
+               inputSchema: { type: "object", properties: { uName: { type: "string" }, casa: { type: "string", description: "Hosting Casa; optional when a visible ancestor identifies the host" } }, required: [ "uName" ] },
                annotations: { readOnlyHint: false }
             },
             {
                name: "casa.renew_manual_override",
                title: "Renew Manual Override",
-               description: "Replace the remaining time of an active manual override with duration seconds from now, including an unchanged duration. Return observed control status; peer timing may be unknown and completed false even when the owner renews successfully.",
+               description: "Replace the remaining time of an active manual override with duration seconds from now, including an unchanged duration. Return observed control status; timing may be unknown and completed false when authoritative expiry metadata is unavailable.",
                inputSchema: { type: "object", properties: {
-                  uName: { type: "string" }, duration: { type: "number", exclusiveMinimum: 0 }
+                  uName: { type: "string" }, casa: { type: "string", description: "Hosting Casa; optional when a visible ancestor identifies the host" }, duration: { type: "number", exclusiveMinimum: 0 }
                }, required: [ "uName", "duration" ] },
                annotations: { readOnlyHint: false }
             },
@@ -644,18 +644,11 @@ McpService.prototype.handleToolCall = function(_id, _params, _response) {
       if (typeof statusArgs.uName !== "string" || !statusArgs.uName.trim()) {
          return this.sendJsonRpcError(_response, _id, -32602, "uName is required");
       }
-      var statusTarget = this.gang.findNamedObject(statusArgs.uName);
-      if (!statusTarget) {
-         return this.sendJsonRpcError(_response, _id, -32000, "Object not found");
-      }
-      if (!statusTarget.properties || !statusTarget.properties.MODE) {
-         return this.sendJsonRpcError(_response, _id, -32000, "Target does not expose MODE");
-      }
-      var status = this.getControlStatus(statusTarget);
-      return this.sendJsonRpcResult(_response, _id, {
-         content: [{ type: "text", text: JSON.stringify(status) }],
-         structuredContent: status,
-         isError: false
+      return this.invokeConsoleCommand({ uName: statusArgs.uName, hostingCasa: statusArgs.casa }, "getControlStatus", [], (error, status) => {
+         if (error) return this.sendJsonRpcError(_response, _id, -32000, error.message || String(error));
+         this.sendJsonRpcResult(_response, _id, {
+            content: [{ type: "text", text: JSON.stringify(status) }], structuredContent: status, isError: false
+         });
       });
    }
 
@@ -947,91 +940,14 @@ McpService.prototype.handleManualControl = function(_id, _params, _response) {
        ((renew || args.hasOwnProperty("duration")) && (!Number.isFinite(args.duration) || args.duration <= 0))) {
       return this.sendJsonRpcError(_response, _id, -32602, "uName and, when supplied, a positive finite duration in seconds are required");
    }
-   var target = this.gang.findNamedObject(args.uName);
-   var mode = target && target.properties && target.properties.MODE;
-   if (!mode || !mode.valid || mode.cold || !target.properties["MANUAL-MODE-DURATION"] || !target.properties["MANUAL-MODE-ACTIVE"]) {
-      return this.sendJsonRpcError(_response, _id, -32000, "Target requires valid MODE and manual duration/active properties");
-   }
-   var previousEnd = renew ? this.getControlStatus(target).manualOverride.endsAt : null;
-   var requestedAt = Date.now();
-   // Property events and the MODE settling state are asynchronous. Observe for a bounded period.
-   var respond = () => {
-      var status = this.getControlStatus(target);
-      var completed = status.modeValid && (release
-         ? (target.getProperty("MANUAL-MODE-ACTIVE") === false && ["manual", "invalid", "settle-invalid"].indexOf(status.mode) === -1)
-         : status.mode === "manual");
-      if (renew) {
-         completed = completed && status.manualOverride.status === "timed" &&
-            Date.parse(status.manualOverride.endsAt) >= requestedAt + args.duration * 1000 - 100 &&
-            status.manualOverride.endsAt !== previousEnd;
-      }
-      if (!completed && Date.now() - requestedAt < 1000) {
-         setTimeout(respond, 20);
-         return;
-      }
-      var result = { ok: true, completed: completed, controlStatus: status };
+   var command = renew ? "renewManualOverride" : release ? "releaseManualOverride" : "setManualMode";
+   var params = args.hasOwnProperty("duration") ? [command, args.duration] : [command];
+   this.invokeConsoleCommand({ uName: args.uName, hostingCasa: args.casa }, "applyManualControl", params, (error, result) => {
+      if (error) return this.sendJsonRpcError(_response, _id, -32000, error.message || String(error));
       this.sendJsonRpcResult(_response, _id, {
          content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result, isError: false
       });
-   };
-   var command = renew ? "renewManualOverride" : release ? "releaseManualOverride" : "setManualMode";
-   this.invokeConsoleCommand(target, command, release ? [] : [args.duration], (error) => {
-      if (error) return this.sendJsonRpcError(_response, _id, -32000, error.message || String(error));
-      respond();
    });
-};
-
-McpService.prototype.getControlStatus = function(_target) {
-   var mode = _target.properties.MODE;
-   var now = Date.now();
-   var valid = mode.valid === true && !mode.cold;
-   var local = !_target.fromPeer && !_target.bowing;
-   var result = {
-      uName: _target.uName,
-      displayName: _target.displayName || _target.name,
-      observedAt: new Date(now).toISOString(),
-      mode: _target.getProperty("MODE") === undefined ? null : _target.getProperty("MODE"),
-      modeValid: valid,
-      timingAuthority: local ? "local" : "peer",
-      controller: _target.controller ? {
-         uName: _target.controller.uName,
-         state: _target.controller.currentState ? _target.controller.currentState.name : null
-      } : null,
-      manualOverride: { status: "unknown", remainingSeconds: null, endsAt: null },
-      returnToAuto: { status: "unknown", expectedAt: null }
-   };
-
-   if (!valid) return result;
-   if (result.mode !== "manual") {
-      result.manualOverride.status = "inactive";
-      if (result.mode === "auto") result.returnToAuto.status = "already_auto";
-      return result;
-   }
-
-   var expiry = _target.properties["MODE-EXPIRES-AT"];
-   if (!expiry || !expiry.valid || expiry.cold) return result;
-   var expiresAt = _target.getProperty("MODE-EXPIRES-AT");
-   if (Number.isFinite(expiresAt) && expiresAt > 0 && expiresAt <= 8640000000000000) {
-      result.manualOverride.status = "timed";
-      result.manualOverride.remainingSeconds = Math.ceil(Math.max(0, expiresAt - now) / 1000);
-      result.manualOverride.endsAt = new Date(expiresAt).toISOString();
-      var resting = _target.properties["MODE-RESTING-STATE"];
-      if (resting && resting.valid && !resting.cold && _target.getProperty("MODE-RESTING-STATE") === "auto") {
-         result.returnToAuto = {
-            status: "expected", expectedAt: result.manualOverride.endsAt,
-            condition: "After manual mode expires and settles, provided no other mode or override intervenes."
-         };
-      }
-   }
-   else if (expiresAt === -1) {
-      var duration = _target.properties["MANUAL-MODE-DURATION"];
-      if (duration && duration.valid && !duration.cold && _target.getProperty("MANUAL-MODE-DURATION") === -1) {
-         result.manualOverride.status = "indefinite";
-         result.returnToAuto.status = "not_scheduled";
-      }
-   }
-
-   return result;
 };
 
 McpService.prototype.sendJsonRpcResult = function(_response, _id, _result) {

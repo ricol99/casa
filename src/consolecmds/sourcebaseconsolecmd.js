@@ -82,6 +82,11 @@ SourceBaseConsoleCmd.prototype.set = function(_arguments, _callback) {
    this.executeParsedCommand("setProperty", _arguments, _callback);
 };
 
+SourceBaseConsoleCmd.prototype.getControlStatus = function(_arguments, _callback) {
+   this.checkArguments(0, _arguments);
+   this.executeParsedCommand("getControlStatus", [], _callback);
+};
+
 SourceBaseConsoleCmd.prototype.setManualMode = function(_arguments, _callback) {
    return this.executeManualCommand("setManualMode", _arguments, 0, 1, _callback);
 };

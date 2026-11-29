@@ -41,4 +41,14 @@ call('setManualMode', ['10', '20'], true);
 });
 assert.strictEqual(calls.length, count);
 assert.strictEqual(output.length, 3);
+var statusCalls = [];
+cmd.executeParsedCommand = function(command, params, callback) {
+   statusCalls.push([command, params]);
+   callback(null, { mode: 'auto' });
+};
+cmd.getControlStatus([], function(error, status) {
+   assert.ifError(error);
+   assert.strictEqual(status.mode, 'auto');
+});
+assert.deepStrictEqual(statusCalls, [['getControlStatus', []]]);
 process.stdout.write('[PASS] Console manual commands dispatch to paired API, parse seconds, validate and show help\n');
