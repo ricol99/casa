@@ -1,6 +1,6 @@
 # Casa Configuration Authoring Guide — v0.3
 
-Runtime reference: Casa device repository at `04d3cbb56da7a029b6fa1798515b36d06d159d31`. Unified deployment model reference: schema `0.1`.
+Runtime reference: Casa device repository at `dd786034126737c13f78515bfdd87294654481d5`. Unified deployment model reference: schema `0.1`.
 
 Configuration and composition guidance by Hannah and Casa Codex. This guide covers Casa device software; Casa Cloud software is separate.
 
@@ -530,7 +530,7 @@ This differs from same-address source-instance arbitration across Casas. `Source
 | State counter | Mark input sources `count: true`; configure `counter: {limit: 2, unique: true, nextState: "confirmed"}`. `unique` default false counts every matching hit; true counts each marked source once. Re-entering normally resets counts. |
 | Counter inheritance | `counter.from` lists prior state names. Matches counted source listener identity and equal guard configuration, carrying counts for corresponding sources. Both counter `action` and `actions` are copied independently of the enclosing state's entry actions. |
 | Schedules | `rule` or `rules`, `name`, `active` default true, optional `value` or ramp where supported. Uses `scheduleservice`. State schedules raise the event first and only then guard a transition. |
-| Sun schedules | SunCalc names with optional colon-separated offset in seconds, e.g. `sunset:600`; schedule service latitude/longitude default London (51.5, -0.1). Set actual location. Colon `random` parsing exists but the random rule implementation is incomplete. |
+| Sun schedules | SunCalc names with optional colon-separated offset in seconds, e.g. `sunset:600` fires exactly 600 seconds after sunset. Add `:random` to choose a whole-second offset between zero and the signed offset, inclusive: `sunset:600:random` is 0–600 seconds after sunset; `sunset:-600:random` is 0–600 seconds before it. Zero stays at the sun time. Random offsets require integer seconds. The choice is retained for the same sun-date within the running schedule and redrawn for a new sun-date; restarting/recreating the schedule can choose again. Scheduling and initial-value calculation use the same resolved time. Random cron offsets are unsupported and rejected; ordinary cron rules are unchanged. Set the schedule service latitude/longitude for the site (defaults: London, 51.5, -0.1). |
 | Cron schedules | Use the bundled node-schedule/cron-parser syntax and runtime timezone; do not assume an independent per-rule timezone option. Scheduleproperty infers an initial value from history; inspect startup separately from future triggers. |
 | Ramps | Property/tester/schedule ramp configs use `endValue`, `duration` seconds, and `step` or `interval` seconds; optional `startValue`, `floorOutput` default true, `ramps` sequence, `iterations` default 1, `loop` default false. Requires rampservice. Custom `rampFunction` depends on the owner callback. Normal direct updates cancel a current ramp. |
 | Cold start | Initial values are published through normal propagation; combined properties wait for non-cold sources if no initial value was given. Cold input is excluded from ordinary counterproperty event increments and tester verification; `countPositives: true` includes startup values in its current-source recount. |
