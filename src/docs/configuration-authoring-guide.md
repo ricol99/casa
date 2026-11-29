@@ -1,6 +1,6 @@
 # Casa Configuration Authoring Guide — v0.3
 
-Runtime reference: Casa device repository at `1200b041dc3ebf81c2d369f1d66892aeeb1b8faa`. Unified deployment model reference: schema `0.1`.
+Runtime reference: Casa device repository at `7ae0ec333d5d676993da716e9dc299f1cc9082f6`. Unified deployment model reference: schema `0.1`.
 
 The v0.2 device review is by **Casa Codex**. This revision adds composition guidance and the Thing catalogue by **Hannah**, 25 November 2026.
 
@@ -1151,12 +1151,18 @@ HO's Service integration preserves structured content without parsing the remote
 
 For the captured live tree of 907,769 UTF-8 bytes, JSON-RPC responses with id 1 measure 1,931,932 bytes before and 907,932 after: 1,024,000 bytes saved (53.0%). This snapshot fits below 1 MiB independently of HO's separate 8 MiB allowance; larger future trees can still exceed a bounded limit. Measurements exclude HTTP headers and compression. Tests cover full/scoped/no-argument exports, nested completeness, Unicode/escaping, absence of duplication and serialized byte bounds. Authentication, permissions and connection settings are unchanged. This is a local implementation, not yet deployed or live-verified.
 
-### Optional compact tree view — local change, 28 November 2026
+### Optional compact tree view — implemented 28 November 2026; live confirmation recorded 29 November 2026
 
 `casa.get_named_object_tree` accepts optional `view: "compact"`; omitted view or `view: "full"` preserves the full export. Both return a single structured tree and short text summary. The compact path calls the existing `exportTree` with an MCP-specific filter and per-node processing callback. It retains Things, peer sources, properties, events and named-object grouping nodes, including local compound members present on the queried Casa. It excludes source listeners, state nodes, services, databases, users and their subtrees. The shared-config/peer-sharing filter is not used for this view.
 
 Compact nodes retain name, address, type/superType, display name where available, and exported value/valueType/writable/valid/cold fields. Configuration, raw values, controller/state bookkeeping and other exported fields are removed from the response only. Current property values, including nested values, are preserved without truncation. This is a filtered runtime view, not a byte-bounded or paginated query; large property values can still produce large results. Remote local-only members absent from this Casa still require owner-side discovery/read requests.
 
-Root and scoped compact queries use the same filter. Explicitly requesting an excluded root returns an error directing the caller to full view; missing objects retain the existing error. Compact processing does not mutate runtime state or subsequent full exports. `mcp_compact_tree_test.js` verifies these behaviors and reduces its synthetic structured fixture from 10,666 to 1,130 UTF-8 bytes. Existing full-tree response, control-status and management tests pass. No live deployment or compact live-size measurement is claimed.
+Root and scoped compact queries use the same filter. Explicitly requesting an excluded root returns an error directing the caller to full view; missing objects retain the existing error. Compact processing does not mutate runtime state or subsequent full exports. `mcp_compact_tree_test.js` verifies these behaviors and reduces its synthetic structured fixture from 10,666 to 1,130 UTF-8 bytes. Existing full-tree response, control-status and management tests pass. Richard subsequently confirmed deployment and successful live use through HO, as recorded below. No compact live-size measurement is claimed.
 
 The additive view argument changes the advertised input schema. HO's schema-pinned tree mapping must be re-adopted after deployment; no OAuth or connection change is required. Existing calls still default to the same full export once the mapping is refreshed.
+
+### Live compact view through HO — confirmation recorded 29 November 2026
+
+Richard confirmed that he deployed the compact-view change and that HO tried it successfully. The implementation reference is `7ae0ec333d5d676993da716e9dc299f1cc9082f6` (`Add optional compact MCP tree view using export filters`). The compact view is therefore verified in live use through HO on the basis of this user report, rather than a new independent Casa Codex test. The report does not specify query scope, exact response bytes or the revision running on each Pi. The 10,666 → 1,130 byte comparison above remains a synthetic automated-test measurement, not a live measurement.
+
+Everyday callers can request `view: "compact"`; omitted view and `view: "full"` retain the full export for configuration inspection and debugging. This confirmation supersedes the earlier absence of deployment/live evidence for the compact view only. It does not add hardware-write verification or change authentication, permissions or connection settings.
