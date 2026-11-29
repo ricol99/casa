@@ -193,7 +193,7 @@ function State(_config, _owner) {
                }
             }
          }
-         else if (this.actions[l].hasOwnProperty("source")) {
+         if (this.actions[l].hasOwnProperty("source")) {
             util.ensureExists(this.actions[l].source, "uName", this.owner.owner.uName);
             this.actions[l].source.sourceListener = this.owner.fetchOrCreateSourceListener(this.actions[l].source);
          }
@@ -489,6 +489,11 @@ State.prototype.processActiveActionGuards = function(_propName, _propValue) {
 
    for (var a = 0; a < this.activeGuardedActions.length; ++a) {
 
+      // Source-driven actions handle source and guard notifications together.
+      if (this.activeGuardedActions[a].hasOwnProperty("source")) {
+         continue;
+      }
+
       for (var i = 0; i < this.activeGuardedActions[a].guards.length; ++i) {
 
          if (this.activeGuardedActions[a].guards[i].active && (this.activeGuardedActions[a].guards[i].property === _propName)) {
@@ -519,9 +524,21 @@ State.prototype.processActionsWithSources = function(_sourceEventName, _propName
 
       for (var a = 0; a < this.actions.length; ++a) {
 
-         if (this.actions[a].hasOwnProperty("source") && (this.actions[a].source.sourceListener.sourceEventName === _sourceEventName)) {
-            this.actions[a].value = _propValue;
-            this.owner.alignActions([ this.actions[a] ], this.priority);
+         var action = this.actions[a];
+         if (action.hasOwnProperty("source") && !action.hasOwnProperty("delay")) {
+            var triggered = action.source.sourceListener.sourceEventName === _sourceEventName;
+            if (action.guards) {
+               for (var g = 0; g < action.guards.length; ++g) {
+                  if (action.guards[g].active && action.guards[g].sourceListener.sourceEventName === _sourceEventName) {
+                     triggered = true;
+                  }
+               }
+            }
+            if (triggered && this.checkGuard(action)) {
+               action.value = action.source.sourceListener.sourceEventName === _sourceEventName ?
+                              _propValue : action.source.sourceListener.getPropertyValue();
+               this.owner.alignActions([ action ], this.priority);
+            }
          }
       }
    }
@@ -643,7 +660,7 @@ State.prototype.processDelayedActionGuards = function(_propName) {
    if (this.actions) {
       for (var a = 0; a < this.actions.length; ++a) {
          var action = this.actions[a];
-         if (action.hasOwnProperty("delay") && action.guards) {
+         if (action.hasOwnProperty("delay") && !action.hasOwnProperty("source") && action.guards) {
             for (var g = 0; g < action.guards.length; ++g) {
                if (action.guards[g].active && action.guards[g].property === _propName) {
                   this.updateDelayedActionGuard(a);
@@ -688,7 +705,11 @@ State.prototype.filterActions = function(_actions) {
 
       if (_actions[i].hasOwnProperty("delay")) {
 
-         if (_actions[i].guards) {
+         if (_actions[i].hasOwnProperty("source")) {
+            console.error(this.uName + ": source with delay is unsupported in entry actions; skipping action " +
+                          (_actions[i].handler || _actions[i].property || _actions[i].event));
+         }
+         else if (_actions[i].guards) {
             this.updateDelayedActionGuard(this.actions.indexOf(_actions[i]));
          }
          else {
@@ -696,7 +717,7 @@ State.prototype.filterActions = function(_actions) {
             this.armDelayedAction(this.actionTimeouts.length - 1, _actions[i].delay * 1000);
          }
       }
-      else if (this.checkGuard(_actions[i], this.activeGuardedActions)) {
+      else if (this.checkGuard(_actions[i], _actions[i].hasOwnProperty("source") ? undefined : this.activeGuardedActions)) {
          newActions.push(_actions[i]);
       }
    }
